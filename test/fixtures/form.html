@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chromancer test form</title>
+<style>
+ body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}
+ label{display:block;margin:12px 0 4px} input,select,textarea{font:inherit;padding:6px;width:100%;box-sizing:border-box}
+ .row{display:flex;gap:8px;align-items:center} .row input{width:auto}
+ #fancy{display:inline-block;padding:8px 14px;background:#7c3aed;color:#fff;border-radius:8px;cursor:pointer;user-select:none}
+ #menu{position:relative;display:inline-block;margin-left:12px} #menu .items{display:none;position:absolute;background:#eee;padding:8px}
+ #menu:hover .items{display:block}
+ .spacer{height:1200px}
+</style></head>
+<body>
+<h1>Sign-up test</h1>
+<form id="f">
+  <label for="email">Email</label><input id="email" name="email" type="email" placeholder="you@example.com">
+  <label for="pw">Password</label><input id="pw" name="pw" type="password">
+  <label for="country">Country</label>
+  <select id="country" name="country"><option value="">Choose…</option><option value="bd">Bangladesh</option><option value="us">United States</option></select>
+  <label>Plan</label>
+  <div class="row"><input type="radio" id="free" name="plan" value="free"><label for="free">Free</label>
+  <input type="radio" id="pro" name="plan" value="pro"><label for="pro">Pro</label></div>
+  <label for="notes">Notes</label><textarea id="notes" name="notes"></textarea>
+  <div class="row" style="margin-top:12px"><input type="checkbox" id="agree" name="agree"><label for="agree">I agree to the terms</label></div>
+  <p><span id="fancy" role="button" tabindex="0">Fancy button</span> <span id="fancyCount">0</span>
+     <span id="menu" tabindex="0">Hover menu<span class="items"><a href="#secret" id="secret">Secret item</a></span></span></p>
+  <div class="spacer"></div>
+  <button type="submit" id="go">Create account</button>
+</form>
+<pre id="result"></pre>
+<script>
+  let keys = [];
+  document.getElementById('email').addEventListener('keydown', e => keys.push(e.isTrusted));
+  document.getElementById('fancy').addEventListener('click', e => {
+    if (!e.isTrusted) return; // only real clicks count
+    const c = document.getElementById('fancyCount'); c.textContent = +c.textContent + 1;
+  });
+  document.getElementById('f').addEventListener('submit', e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    d.pw = d.pw ? d.pw.length + ' chars' : '';
+    d.fancyClicks = document.getElementById('fancyCount').textContent;
+    d.trustedSubmit = e.isTrusted;
+    document.getElementById('result').textContent = 'SUBMITTED ' + JSON.stringify(d);
+  });
+</script>
+</body></html>

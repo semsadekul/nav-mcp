@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{font:14px system-ui;margin:10px}</style></head><body>
+<label for="cn">Card name</label> <input id="cn"> <button id="payBtn">Pay now</button> <span id="paid"></span>
+<script>
+document.getElementById('payBtn').addEventListener('click', e => {
+  document.getElementById('paid').textContent = (e.isTrusted ? 'PAID (trusted) ' : 'PAID (scripted) ') + document.getElementById('cn').value;
+});
+</script></body></html>

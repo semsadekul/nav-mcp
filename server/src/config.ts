@@ -1,0 +1,141 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_PORT } from "../../shared/protocol.js";
+
+/** The unpacked extension folder in this checkout (server/dist/*.js -> ../../extension). */
+export function extensionDir(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "extension");
+}
+
+export interface ChromancerConfig {
+  port: number;
+  /** Profile used when a tool call names none. Folder name, e.g. "Profile 10". */
+  defaultProfile: string | null;
+  /** Nicknames -> profile folder, e.g. { "test": "Profile 10" }. */
+  aliases: Record<string, string>;
+  /** Hostnames (optionally with a path prefix) Chromancer refuses to touch. */
+  blockedSites: string[];
+  /** If non-empty, ONLY these hosts are allowed. */
+  allowedSites: string[];
+  /** Allow the eval_js tool (runs arbitrary JavaScript in pages). Off by default. */
+  allowEval: boolean;
+  /** Let cookies_get return cookie VALUES (session secrets). Off by default: names/flags only. */
+  allowCookieValues: boolean;
+  /** Let storage_get return values of secret-looking keys (token, auth, session…). Off by default. */
+  allowSecretValues: boolean;
+  /** upload_file may only send files from inside these folders. */
+  uploadFolders: string[];
+  /** Override for chrome.exe location. */
+  chromePath: string | null;
+  /** Override for Chrome's "User Data" folder. */
+  userDataDir: string | null;
+  /** Per-profile secrets handed to the extension at pairing. */
+  tokens: Record<string, string>;
+  /** Secret that Claude sessions use to talk to the shared Chromancer service. */
+  clientToken?: string;
+}
+
+export const DEFAULT_BLOCKED_SITES = [
+  // Never let an agent near extension stores or password managers.
+  "chromewebstore.google.com",
+  "chrome.google.com/webstore",
+  "1password.com",
+  "bitwarden.com",
+  "lastpass.com",
+  "dashlane.com",
+  "keepersecurity.com",
+  // Money movers. Add your own bank here.
+  "paypal.com",
+  "wise.com",
+  "payoneer.com",
+];
+
+export function configDir(): string {
+  const base =
+    process.env.CHROMANCER_HOME ??
+    (process.platform === "win32"
+      ? path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "chromancer")
+      : path.join(os.homedir(), ".chromancer"));
+  fs.mkdirSync(base, { recursive: true });
+  return base;
+}
+
+const configPath = () => path.join(configDir(), "config.json");
+
+function defaults(): ChromancerConfig {
+  return {
+    port: DEFAULT_PORT,
+    defaultProfile: null,
+    aliases: {},
+    blockedSites: [...DEFAULT_BLOCKED_SITES],
+    allowedSites: [],
+    allowEval: false,
+    allowCookieValues: false,
+    allowSecretValues: false,
+    uploadFolders: ["Downloads", "Desktop", "Documents", "Pictures"].map((d) => path.join(os.homedir(), d)),
+    chromePath: null,
+    userDataDir: null,
+    tokens: {},
+  };
+}
+
+let cached: ChromancerConfig | null = null;
+
+export function loadConfig(): ChromancerConfig {
+  if (cached) return cached;
+  const file = configPath();
+  let cfg = defaults();
+  if (fs.existsSync(file)) {
+    try {
+      cfg = { ...cfg, ...JSON.parse(fs.readFileSync(file, "utf8")) };
+    } catch (e) {
+      throw new Error(`Could not parse ${file}: ${(e as Error).message}`);
+    }
+  } else {
+    fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  }
+  if (process.env.CHROMANCER_PORT) cfg.port = Number(process.env.CHROMANCER_PORT);
+  cached = cfg;
+  if (!cfg.clientToken) {
+    cfg.clientToken = newSecret();
+    saveConfig(cfg);
+  }
+  return cfg;
+}
+
+/** Read config.json from disk, bypassing the cache (another process may have changed it). */
+export function readConfigFresh(): Partial<ChromancerConfig> {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+export function saveConfig(cfg: ChromancerConfig): void {
+  cached = cfg;
+  // Re-read and merge so hand edits made while the server runs are not lost.
+  let onDisk: Partial<ChromancerConfig> = {};
+  try {
+    onDisk = JSON.parse(fs.readFileSync(configPath(), "utf8"));
+  } catch {
+    /* first write */
+  }
+  if (onDisk.clientToken) cfg.clientToken = onDisk.clientToken; // first writer wins
+  const merged = { ...onDisk, ...cfg, tokens: { ...(onDisk.tokens ?? {}), ...cfg.tokens } };
+  fs.writeFileSync(configPath(), JSON.stringify(merged, null, 2));
+}
+
+export function newSecret(bytes = 24): string {
+  return crypto.randomBytes(bytes).toString("base64url");
+}
+
+/** Constant-time string compare. */
+export function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}

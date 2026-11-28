@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Chromancer logo concept</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1036"/>
+      <stop offset="1" stop-color="#0b0a1a"/>
+    </linearGradient>
+    <linearGradient id="arcA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="arcB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="arcC" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0abfc"/>
+      <stop offset="1" stop-color="#c026d3"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.35" stop-color="#e9d5ff"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- tile -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+
+  <!-- three-segment "portal" ring (one segment per profile) -->
+  <g fill="none" stroke-width="20" stroke-linecap="round" transform="translate(128 128)">
+    <path d="M 0 -72 A 72 72 0 0 1 62.35 36" stroke="url(#arcA)"/>
+    <path d="M 52 54 A 72 72 0 0 1 -52 54" stroke="url(#arcB)"/>
+    <path d="M -62.35 36 A 72 72 0 0 1 -12 -71" stroke="url(#arcC)"/>
+  </g>
+
+  <!-- glowing orb at the centre -->
+  <circle cx="128" cy="128" r="30" fill="url(#orb)" filter="url(#glow)"/>
+
+  <!-- wand / cursor crossing the ring -->
+  <g transform="rotate(-40 178 182)">
+    <rect x="172" y="150" width="12" height="74" rx="6" fill="#f5f3ff"/>
+    <rect x="172" y="150" width="12" height="16" rx="6" fill="#a78bfa"/>
+  </g>
+
+  <!-- sparkles -->
+  <g fill="#fef9c3" filter="url(#glow)">
+    <path d="M 196 58 l 5 13 13 5 -13 5 -5 13 -5 -13 -13 -5 13 -5 z"/>
+    <path d="M 58 190 l 3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z"/>
+  </g>
+</svg>

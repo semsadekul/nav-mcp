@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chromancer DevTools test</title>
+<style>body{font:15px system-ui;max-width:760px;margin:30px auto;padding:0 16px} iframe{width:100%;height:150px;border:2px solid #888;margin:8px 0} button{margin:4px}</style>
+</head><body>
+<h1>DevTools test</h1>
+<p>Width: <span id="w"></span></p>
+<p>
+  <button id="alertBtn" onclick="alert('Hello from page')">Show alert</button>
+  <button id="askBtn" onclick="document.getElementById('answer').textContent = 'Answer: ' + confirm('Proceed?')">Ask</button>
+  <span id="answer"></span>
+</p>
+<p><label for="file">Attach</label> <input id="file" type="file"> <span id="chosen"></span></p>
+<h2>Cross-origin frame</h2>
+<iframe id="pay" src="http://127.0.0.1:47901/pay.html"></iframe>
+<h2>Same-origin frame</h2>
+<iframe id="inner" srcdoc="<button onclick=&quot;this.textContent='inner clicked'&quot;>Inner button</button>"></iframe>
+<script>
+  const w = () => (document.getElementById('w').textContent = innerWidth);
+  w(); addEventListener('resize', w);
+  console.log('hello from console', { n: 42 });
+  console.warn('careful: test warning');
+  setTimeout(() => { throw new Error('boom: test exception'); }, 50);
+  fetch('/api/data').then(r => r.json()).then(d => console.info('api says', d.hello));
+  fetch('/missing');
+  localStorage.setItem('theme', 'dark');
+  localStorage.setItem('authToken', 'abc123secret');
+  document.cookie = 'visited=yes; path=/';
+  document.getElementById('file').addEventListener('change', e => {
+    document.getElementById('chosen').textContent = 'Chosen: ' + [...e.target.files].map(f => f.name + ' ' + f.size + 'b').join(', ');
+  });
+</script>
+</body></html>
