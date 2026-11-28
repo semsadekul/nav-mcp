@@ -313,66 +313,171 @@ export function pageAgent(op: string, arg: any): any {
       }
       case "describe":
         return { desc: describe(resolve(arg.target)) };
-      case "cursor": {
-        // Visible pointer so people can see what the AI is doing. Lives in a closed shadow root,
-        // ignores the mouse (pointer-events:none) and fades out when idle.
-        const HOST = "chromancer-pointer";
-        let ui = G.__chromancerUi as { host: HTMLElement; root: ShadowRoot } | undefined;
-        if (!ui || !ui.host.isConnected) {
-          const host = document.createElement(HOST);
+      case "cursor":
+      case "indicator":
+      case "uiHide":
+      case "uiShow": {
+        // Chromancer's on-page layer: pointer, element outline, click ring, the "working" frame and a
+        // Stop pill. One closed shadow root that ignores the mouse (except the Stop button), so the page
+        // can't see, style or click it. Everything fades out on its own when activity stops.
+        type Layer = { host: HTMLElement; root: ShadowRoot; pos?: { x: number; y: number }; anim?: Animation };
+        let L = G.__chromancerUi as Layer | undefined;
+        if (op === "uiHide" || op === "uiShow") {
+          if (L?.host.isConnected) L.host.style.visibility = op === "uiHide" ? "hidden" : "visible";
+          return { ok: true };
+        }
+        const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!L || !L.host.isConnected) {
+          const host = document.createElement("chromancer-layer");
           host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
           const root = host.attachShadow({ mode: "closed" });
           root.innerHTML = `<style>
             :host{all:initial}
-            .cur{position:fixed;left:0;top:0;transform:translate(-40px,-40px);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .4s;will-change:transform;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
-            .tag{position:absolute;left:18px;top:20px;font:600 11px/1 system-ui,Segoe UI,sans-serif;color:#fff;background:#7c3aed;padding:4px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
-            .box{position:fixed;border:2px solid #a78bfa;border-radius:6px;background:rgba(167,139,250,.12);box-shadow:0 0 0 4px rgba(124,58,237,.18);opacity:0;transition:opacity .25s}
-            .ripple{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #a78bfa;animation:rip .5s ease-out forwards}
-            @keyframes rip{from{transform:scale(.6);opacity:1}to{transform:scale(3.2);opacity:0}}
+            .frame{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s ease;
+              box-shadow:inset 0 0 0 2px rgba(139,92,246,.55),inset 0 0 18px 2px rgba(139,92,246,.45),inset 0 0 48px 6px rgba(124,58,237,.18)}
+            .frame.on{opacity:1}
+            .frame.on.pulse{animation:glow 2.6s ease-in-out infinite}
+            @keyframes glow{0%,100%{opacity:.75}50%{opacity:1}}
+            .pill{position:fixed;left:50%;bottom:18px;transform:translate(-50%,12px);opacity:0;transition:opacity .3s,transform .3s;
+              display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;pointer-events:none;
+              font:500 13px/1.2 system-ui,"Segoe UI",sans-serif;color:#f5f3ff;background:rgba(24,16,48,.92);
+              box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px rgba(167,139,250,.35);backdrop-filter:blur(6px)}
+            .pill.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+            .dot{width:8px;height:8px;border-radius:50%;background:#a78bfa;box-shadow:0 0 0 0 rgba(167,139,250,.6);animation:beat 1.6s ease-out infinite}
+            @keyframes beat{0%{box-shadow:0 0 0 0 rgba(167,139,250,.6)}100%{box-shadow:0 0 0 9px rgba(167,139,250,0)}}
+            .stop{all:unset;cursor:pointer;font:600 12px/1 system-ui,"Segoe UI",sans-serif;color:#fff;background:#7c3aed;padding:6px 11px;border-radius:999px}
+            .stop:hover{background:#6d28d9}
+            .stop:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
+            .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .25s;will-change:transform;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+            .tag{position:absolute;left:18px;top:20px;font:600 11px/1 system-ui,"Segoe UI",sans-serif;color:#fff;background:#7c3aed;padding:4px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+            .box{position:fixed;border:2px solid #a78bfa;border-radius:6px;background:rgba(167,139,250,.10);box-shadow:0 0 0 4px rgba(124,58,237,.16);opacity:0;transition:opacity .25s}
+            .ring{position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:2px solid #a78bfa;pointer-events:none}
+            @media (prefers-reduced-motion: reduce){.frame.on.pulse,.dot{animation:none}}
           </style>
+          <div class="frame"></div>
           <div class="box"></div>
-          <div class="cur"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 1.5 L2 21 L7.2 16.4 L10.6 24.2 L14 22.7 L10.7 15 L18 15 Z" fill="#fff" stroke="#5b21b6" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag"></span></div>`;
+          <div class="cur"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 1.5 L2 21 L7.2 16.4 L10.6 24.2 L14 22.7 L10.7 15 L18 15 Z" fill="#fff" stroke="#5b21b6" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag"></span></div>
+          <div class="pill" role="status" aria-live="polite"><span class="dot"></span><span class="msg"></span><button class="stop" type="button">Stop</button></div>`;
           (document.body ?? document.documentElement).appendChild(host);
-          ui = { host, root };
-          G.__chromancerUi = ui;
-        }
-        const cur = ui.root.querySelector(".cur") as HTMLElement;
-        const box = ui.root.querySelector(".box") as HTMLElement;
-        (ui.root.querySelector(".tag") as HTMLElement).textContent = `🔮 ${String(arg.label ?? "Claude")}${arg.kind === "type" ? " · typing" : arg.kind === "scroll" ? " · scrolling" : ""}`;
-        cur.style.opacity = "1";
-        cur.style.transform = `translate(${Math.round(arg.x)}px, ${Math.round(arg.y)}px)`;
-        if (arg.box && arg.box.w > 0) {
-          Object.assign(box.style, {
-            left: `${arg.box.left - 3}px`, top: `${arg.box.top - 3}px`, width: `${arg.box.w + 2}px`, height: `${arg.box.h + 2}px`, opacity: "1",
+          L = { host, root };
+          G.__chromancerUi = L;
+          const CH = (globalThis as any).chrome; // extension API; absent in isolated mode
+          const canStop = !!CH?.runtime?.sendMessage;
+          if (!canStop) (root.querySelector(".stop") as HTMLElement).remove();
+          root.querySelector(".stop")?.addEventListener("click", () => {
+            const msg = root.querySelector(".msg") as HTMLElement;
+            msg.textContent = "Stopping…";
+            CH.runtime
+              .sendMessage({ type: "stopFromPage" })
+              .then(() => {
+                msg.textContent = "Chromancer paused here. Resume from the 🔮 icon.";
+                (root.querySelector(".stop") as HTMLElement).style.display = "none";
+                (root.querySelector(".frame") as HTMLElement).classList.remove("on");
+                setTimeout(() => root.querySelector(".pill")!.classList.remove("on"), 4000);
+              })
+              .catch(() => (msg.textContent = "Couldn't reach Chromancer. Use the 🔮 icon to pause."));
           });
         }
-        if (arg.kind === "click") {
-          setTimeout(() => {
-            const rp = document.createElement("div");
-            rp.className = "ripple";
-            rp.style.left = `${arg.x}px`;
-            rp.style.top = `${arg.y}px`;
-            ui!.root.appendChild(rp);
-            setTimeout(() => rp.remove(), 600);
-          }, 230);
+        const layer = L;
+        const $ = (s: string) => layer.root.querySelector(s) as HTMLElement;
+        const label = String(arg.label ?? "Claude");
+        layer.host.style.visibility = "visible";
+
+        // working frame + pill, kept alive by every command; fades ~25 s after the last one
+        if (arg.frame !== false) {
+          $(".frame").classList.add("on");
+          $(".frame").classList.toggle("pulse", !reduce);
+          $(".msg").textContent = `🔮 ${label} is working`;
+          if (layer.root.querySelector(".stop")) ($(".stop") as HTMLElement).style.display = "";
+          $(".pill").classList.add("on");
+          clearTimeout(G.__chromancerIdleT);
+          G.__chromancerIdleT = setTimeout(() => {
+            $(".frame").classList.remove("on");
+            $(".pill").classList.remove("on");
+            $(".cur").style.opacity = "0";
+          }, 25_000);
         }
-        clearTimeout(G.__chromancerBoxT);
-        G.__chromancerBoxT = setTimeout(() => (box.style.opacity = "0"), 1200);
+        if (op === "indicator") return { shown: true };
+
+        // ---- pointer: travel time grows with distance (Fitts), gentle curve, small settle at the end
+        const cur = $(".cur");
+        $(".tag").textContent = `🔮 ${label}${arg.kind === "type" ? " · typing" : arg.kind === "scroll" ? " · scrolling" : ""}`;
+        const to = { x: Math.round(arg.x), y: Math.round(arg.y) };
+        let from = layer.pos;
+        if (layer.anim && layer.anim.playState === "running") {
+          const m = new DOMMatrixReadOnly(getComputedStyle(cur).transform);
+          from = { x: m.m41, y: m.m42 };
+          layer.anim.cancel();
+        }
+        const at = (p: { x: number; y: number }, rot = 0) => `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${rot.toFixed(2)}deg)`;
+        let ms = 0;
+        if (!from || reduce) {
+          // first appearance: fade in right at the target instead of flying in from off-screen
+          cur.style.transform = at(to);
+          cur.style.opacity = "1";
+          ms = from || reduce ? 0 : 160;
+        } else {
+          const dx = to.x - from.x;
+          const dy = to.y - from.y;
+          const dist = Math.hypot(dx, dy);
+          ms = dist < 1 ? 0 : Math.round(Math.min(420, Math.max(110, 100 + 70 * Math.log2(1 + dist / 30))));
+          if (ms) {
+            const bend = Math.min(0.15 * dist, 32) * (dx >= 0 ? 1 : -1); // sideways bow of the path
+            const nx = -dy / dist;
+            const ny = dx / dist;
+            const ctrl = { x: (from.x + to.x) / 2 + nx * bend, y: (from.y + to.y) / 2 + ny * bend };
+            const over = Math.min(0.03 * dist, 4); // tiny overshoot along the direction of travel
+            const lean = Math.max(-8, Math.min(8, (dx / dist) * 8));
+            const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+            const frames: Keyframe[] = [];
+            const N = 20;
+            for (let i = 0; i <= N; i++) {
+              const t = i / N;
+              const e = ease(t);
+              const bx = (1 - e) * (1 - e) * from.x + 2 * (1 - e) * e * ctrl.x + e * e * to.x;
+              const by = (1 - e) * (1 - e) * from.y + 2 * (1 - e) * e * ctrl.y + e * e * to.y;
+              const o = t > 0.7 ? over * Math.sin((Math.PI * (t - 0.7)) / 0.3) : 0;
+              frames.push({ transform: at({ x: bx + (dx / dist) * o, y: by + (dy / dist) * o }, lean * Math.sin(Math.PI * t)) });
+            }
+            cur.style.opacity = "1";
+            cur.style.transform = at(to);
+            layer.anim = cur.animate(frames, { duration: ms, easing: "linear" });
+          } else {
+            cur.style.transform = at(to);
+            cur.style.opacity = "1";
+          }
+        }
+        layer.pos = to;
+
+        // outline the target as the pointer arrives
+        const box = $(".box");
+        if (arg.box && arg.box.w > 0) {
+          Object.assign(box.style, {
+            left: `${arg.box.left - 3}px`, top: `${arg.box.top - 3}px`, width: `${arg.box.w + 2}px`, height: `${arg.box.h + 2}px`,
+          });
+          setTimeout(() => (box.style.opacity = "1"), Math.round(ms * 0.6));
+          clearTimeout(G.__chromancerBoxT);
+          G.__chromancerBoxT = setTimeout(() => (box.style.opacity = "0"), ms + 1100);
+        }
+        // click ring once it lands
+        if (arg.kind === "click" && !reduce) {
+          setTimeout(() => {
+            const ring = document.createElement("div");
+            ring.className = "ring";
+            ring.style.left = `${to.x}px`;
+            ring.style.top = `${to.y}px`;
+            layer.root.appendChild(ring);
+            ring
+              .animate(
+                [{ transform: "scale(.4)", opacity: 0.9 }, { transform: "scale(1.6)", opacity: 0 }],
+                { duration: 520, easing: "cubic-bezier(.2,.7,.3,1)" },
+              )
+              .finished.finally(() => ring.remove());
+          }, ms);
+        }
         clearTimeout(G.__chromancerFadeT);
-        G.__chromancerFadeT = setTimeout(() => (cur.style.opacity = "0.35"), 8000);
-        clearTimeout(G.__chromancerGoneT);
-        G.__chromancerGoneT = setTimeout(() => {
-          ui!.host.remove();
-          G.__chromancerUi = undefined;
-        }, 90_000);
-        return { shown: true };
-      }
-      case "synthClick": {
-        // fallback when real coordinates can't be computed (rare nested cross-origin frames)
-        const el = resolve(arg.target) as HTMLElement;
-        el.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior });
-        el.click();
-        return { desc: describe(el) };
+        G.__chromancerFadeT = setTimeout(() => (cur.style.opacity = "0.4"), ms + 6000);
+        return { ms };
       }
       case "iframeOffset": {
         // Called in a PARENT frame: where is the child frame (by URL) on this frame's viewport?

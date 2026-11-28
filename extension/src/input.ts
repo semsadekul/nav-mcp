@@ -1,9 +1,10 @@
 // Real (trusted) mouse and keyboard input through the Chrome DevTools Protocol (chrome.debugger).
-// Chrome shows a "Chromancer started debugging this browser" bar while attached; we detach after
-// a short idle period so the bar goes away when Claude is not acting. Tabs that are being watched
+// Chrome shows a "Chromancer started debugging this browser" bar while attached, and showing or hiding
+// it shifts the whole page. So we stay attached while the AI is working and only let go after a few
+// quiet minutes, when the user pauses, or shortly after the AI session disconnects. Tabs that are being watched
 // (console/network capture) or emulated stay attached ("pinned") until that is turned off.
 
-const IDLE_DETACH_MS = 20_000;
+const IDLE_DETACH_MS = 5 * 60_000;
 const attached = new Set<number>();
 const pinned = new Set<number>();
 const idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -44,6 +45,17 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   if (reason === "canceled_by_user") userCanceled = true;
   for (const h of detachHandlers) h(src.tabId);
 });
+
+/** Let go of every tab now (pause, or the AI session went away). Clears emulation too. */
+export async function detachAll() {
+  for (const tabId of [...attached]) {
+    pinned.delete(tabId);
+    clearTimeout(idleTimers.get(tabId));
+    idleTimers.delete(tabId);
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    attached.delete(tabId);
+  }
+}
 
 export function isAttached(tabId: number) {
   return attached.has(tabId);

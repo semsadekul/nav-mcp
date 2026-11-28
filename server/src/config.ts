@@ -28,6 +28,8 @@ export interface ChromancerConfig {
   allowSecretValues: boolean;
   /** Show Chromancer's pointer, element outline and click ripple on pages it controls (default true). */
   showCursor?: boolean;
+  /** Show the glowing "working" frame and the Stop button on pages it controls (default true). */
+  showWorkingFrame?: boolean;
   /** upload_file may only send files from inside these folders. */
   uploadFolders: string[];
   /** Override for chrome.exe location. */

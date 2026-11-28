@@ -39,7 +39,12 @@ function labelFor(name?: string) {
 const route = {
   call<T = unknown>(profile: string, name: CommandName, args: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
     // who is driving (tab group + pointer label) and whether to show the pointer
-    const withUi = { ...args, __client: process.env.CHROMANCER_LABEL || clientLabel, __cursor: cfg.showCursor !== false };
+    const withUi = {
+      ...args,
+      __client: process.env.CHROMANCER_LABEL || clientLabel,
+      __cursor: cfg.showCursor !== false,
+      __frame: cfg.showWorkingFrame !== false,
+    };
     if (profile === ISOLATED) return iso.call(name, withUi) as Promise<T>;
     return bridge.call<T>(profile, name, withUi, timeoutMs);
   },
@@ -346,11 +351,16 @@ tool(
 tool(
   "screenshot",
   {
-    description: "Screenshot the visible part of a tab (activates the tab first).",
-    inputSchema: { tabId: tabArg, format: z.enum(["png", "jpeg"]).optional(), profile: profileArg },
+    description: "Screenshot a tab (background tabs are captured without switching to them). Chromancer's own pointer and frame are hidden unless showOverlay is true.",
+    inputSchema: {
+      tabId: tabArg,
+      format: z.enum(["png", "jpeg"]).optional(),
+      showOverlay: z.boolean().optional().describe("Include Chromancer's pointer and working frame (default false: page only)."),
+      profile: profileArg,
+    },
   },
-  async ({ tabId, format }, p) => {
-    const r = await route.call<{ url: string; dataUrl: string }>(p!, "screenshot", { tabId, format: format ?? "png" });
+  async ({ tabId, format, showOverlay }, p) => {
+    const r = await route.call<{ url: string; dataUrl: string }>(p!, "screenshot", { tabId, format: format ?? "png", showOverlay });
     const reason = checkUrl(cfg, r.url);
     if (reason) return fail(`Screenshot withheld: ${reason}`);
     const m = /^data:(image\/\w+);base64,(.*)$/.exec(r.dataUrl);

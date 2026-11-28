@@ -9,7 +9,8 @@ import {
   type TabInfo,
 } from "../../shared/protocol";
 import { pageAgent, type Target } from "./pageAgent";
-import { dialogs, insertText, mouseClick, mouseMove, pressKey, typeSlowly, wheel, type DialogInfo } from "./input";
+import { pageSettle } from "./settle";
+import { cdp, detachAll, dialogs, insertText, mouseClick, mouseMove, pressKey, typeSlowly, wheel, type DialogInfo } from "./input";
 import {
   consoleEntries, cdpMetrics, emulate, evaluate, handleDialog, isWatching, networkEntries, responseBody,
   setUploadFiles, startWatch, stopWatch,
@@ -33,6 +34,7 @@ let lastError = "";
 let pingTimer: ReturnType<typeof setInterval> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = 2000;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
 
 const getStored = () => chrome.storage.local.get(["token", "profileDir", "port", "paused"]) as Promise<Stored>;
 
@@ -103,6 +105,11 @@ async function connect(pair?: { nonce: string; profileDir: string; port: number 
   };
 
   sock.onclose = () => {
+    // the AI session went away: release tabs (hides Chrome's debugging bar) unless it's back within a minute
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(() => {
+      if (connState !== "connected") void detachAll();
+    }, 60_000);
     if (ws !== sock) return;
     ws = null;
     clearInterval(pingTimer);
@@ -164,9 +171,20 @@ void connect();
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (msg?.type === "stopFromPage") {
+    // the Stop pill Chromancer draws on pages it controls
+    void (async () => {
+      await chrome.storage.local.set({ paused: true });
+      await detachAll();
+      await setState(connState);
+      reply({ paused: true });
+    })();
+    return true;
+  }
   (async () => {
     if (msg?.type === "setPaused") {
       await chrome.storage.local.set({ paused: !!msg.paused });
+      if (msg.paused) await detachAll();
       await setState(connState);
     } else if (msg?.type === "forget") {
       await chrome.storage.local.remove(["token", "profileDir", "port"]);
@@ -212,7 +230,7 @@ chrome.tabs.onRemoved.addListener((id) => {
 // The server sends the AI app's name with every command. Tabs Chromancer works in go into a tab
 // group called "🔮 <app>", so you can always see which tab is being controlled and by whom.
 
-const ui = { client: "Claude", cursor: true };
+const ui = { client: "Claude", cursor: true, frame: true };
 
 async function ensureGroup(tab: chrome.tabs.Tab) {
   if (tab.id === undefined || tab.windowId === undefined) return;
@@ -428,8 +446,9 @@ async function showPointer(
   if (!ui.cursor || p.coords === false) return;
   const box = p.w ? { left: p.left, top: p.top, w: p.w, h: p.h } : undefined;
   try {
-    await agent(tabId, "cursor", { x: p.x, y: p.y, box, kind, label: ui.client }, 0);
-    await sleep(kind === "click" ? 260 : 200); // let people see where it's going before it acts
+    const r = await agent<{ ms: number }>(tabId, "cursor", { x: p.x, y: p.y, box, kind, label: ui.client, frame: ui.frame }, 0);
+    // act as the pointer lands (short hops barely wait; long trips up to ~0.4 s)
+    if (r.ms) await sleep(Math.round(r.ms * 0.9));
   } catch {
     /* never let the pointer break an action */
   }
@@ -466,6 +485,16 @@ async function acrossFrames(tabId: number, op: "snapshot" | "find", arg: Record<
   return { ...top, lines, count, total, truncated: total > count, frames: m.size - 1 };
 }
 
+/** Keep the "working" frame and Stop pill up on the working tab while commands keep coming. */
+async function pingIndicator() {
+  if (!ui.frame) return;
+  const w = await getWorkTab();
+  if (w === undefined || dialogs.has(w)) return;
+  await chrome.scripting
+    .executeScript({ target: { tabId: w, frameIds: [0] }, func: pageAgent, args: ["indicator", { label: ui.client }] })
+    .catch(() => {}); // browser pages (chrome://) can't show it: fine
+}
+
 /** Actions need the tab in front so the page isn't throttled and screenshots match. */
 async function activeTab(tabId?: number) {
   const t = await resolveTab(tabId);
@@ -476,8 +505,44 @@ async function activeTab(tabId?: number) {
   return t;
 }
 
+/**
+ * After an action, wait only as long as the page needs: until it stops changing (min ~120 ms), or, if
+ * the action started a page load, until that load finishes. Returns early if a dialog opens.
+ */
 async function afterAction(tabId: number, extra: Record<string, unknown>) {
-  await sleep(350); // let click handlers / navigations / dialogs start
+  let navigating = false;
+  const onUpd = (id: number, change: { status?: string; url?: string }) => {
+    if (id === tabId && (change.status === "loading" || change.url)) navigating = true;
+  };
+  chrome.tabs.onUpdated.addListener(onUpd);
+  try {
+    const quiet = chrome.scripting
+      .executeScript({ target: { tabId, frameIds: [0] }, func: pageSettle, args: [120, 1500] })
+      .catch(() => null); // page navigating away: the script is cut off, which is fine
+    const dialogOpen = new Promise<void>((resolve) => {
+      const tick = () => (dialogs.has(tabId) ? resolve() : setTimeout(tick, 40));
+      tick();
+    });
+    await Promise.race([quiet, dialogOpen, sleep(1800)]);
+    const t0 = await chrome.tabs.get(tabId);
+    if ((navigating || t0.status === "loading") && !dialogs.has(tabId)) {
+      // the click/key started a page load: wait for it, then let the new page settle briefly
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          chrome.tabs.onUpdated.removeListener(onLoad);
+          clearTimeout(timer);
+          resolve();
+        };
+        const onLoad = (id: number, change: { status?: string }) => id === tabId && change.status === "complete" && done();
+        const timer = setTimeout(done, 15_000);
+        chrome.tabs.onUpdated.addListener(onLoad);
+        void chrome.tabs.get(tabId).then((t) => t.status === "complete" && done(), done);
+      });
+      await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: pageSettle, args: [120, 1000] }).catch(() => {});
+    }
+  } finally {
+    chrome.tabs.onUpdated.removeListener(onUpd);
+  }
   const t = await chrome.tabs.get(tabId);
   const d = dialogs.get(tabId);
   return { ...extra, url: t.url ?? "", title: t.title ?? "", loading: t.status === "loading", dialog: d ? dialogMsg(d) : undefined };
@@ -570,15 +635,32 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     if (!res?.result) throw new Error("Could not read this page (browser pages like chrome:// cannot be read).");
     return res.result;
   },
-  async screenshot({ tabId, format }) {
-    let t = await resolveTab(tabId);
-    if (!t.active) {
-      t = (await chrome.tabs.update(t.id!, { active: true }))!;
-      await sleep(250);
-    }
+  async screenshot({ tabId, format, showOverlay }) {
+    const t = await resolveTab(tabId);
     const fmt = format === "jpeg" ? "jpeg" : "png";
-    const dataUrl = await chrome.tabs.captureVisibleTab(t.windowId, { format: fmt, quality: 80 });
-    return { url: t.url ?? "", dataUrl };
+    const layer = (op: "uiHide" | "uiShow") =>
+      chrome.scripting.executeScript({ target: { tabId: t.id!, frameIds: [0] }, func: pageAgent, args: [op, {}] }).catch(() => {});
+    if (!showOverlay) await layer("uiHide"); // the AI should see the page, not Chromancer's pointer and frame
+    try {
+      // Background tab: capture it through DevTools so the user's view doesn't switch.
+      // (For the tab on screen, captureVisibleTab below is several times faster.)
+      if (!t.active) {
+        const shot = await Promise.race([
+          cdp<{ data: string }>(t.id!, "Page.captureScreenshot", { format: fmt, quality: fmt === "jpeg" ? 80 : undefined }),
+          sleep(4000).then(() => null),
+        ]);
+        if (shot?.data) return { url: t.url ?? "", dataUrl: `data:image/${fmt};base64,${shot.data}` };
+      }
+      // fallback: show the tab and grab what's visible
+      if (!t.active) {
+        await chrome.tabs.update(t.id!, { active: true });
+        await sleep(250);
+      }
+      const dataUrl = await chrome.tabs.captureVisibleTab(t.windowId, { format: fmt, quality: 80 });
+      return { url: t.url ?? "", dataUrl };
+    } finally {
+      await layer("uiShow");
+    }
   },
 
   // ---- Phase 3: interaction (frame-aware) ----
@@ -787,17 +869,34 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
   },
 };
 
+const ACTIONS = new Set<string>([
+  "click", "hover", "type", "press_key", "select_option", "check", "scroll", "upload_file", "handle_dialog",
+  "navigate", "go_back", "go_forward", "reload", "tab_new", "tab_select", "tab_close",
+]);
+/** Commands that shouldn't light up the "working" frame (bookkeeping, or nothing on a page). */
+const QUIET = new Set<string>(["tabs_list", "current_url", "focus", "reload_extension", "tab_close", "devtools_watch"]);
+let actionChain: Promise<unknown> = Promise.resolve();
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const run = actionChain.then(fn, fn);
+  actionChain = run.catch(() => {});
+  return run;
+}
+
 async function runCommand(msg: CommandMsg) {
   const reply = (ok: boolean, result?: unknown, error?: string) => send({ type: "result", id: msg.id, ok, result, error });
   const { paused } = await getStored();
   if (paused) return reply(false, undefined, "Chromancer is paused in this profile (click the extension icon to resume).");
   const h = handlers[msg.name];
   if (!h) return reply(false, undefined, `Unknown command: ${msg.name}`);
-  const { __client, __cursor, ...args } = (msg.args ?? {}) as Record<string, unknown>;
+  const { __client, __cursor, __frame, ...args } = (msg.args ?? {}) as Record<string, unknown>;
   if (typeof __client === "string" && __client) ui.client = __client.slice(0, 24);
   ui.cursor = __cursor !== false;
+  ui.frame = __frame !== false;
   try {
-    reply(true, await h(args));
+    // Actions run one at a time per profile, so two AI apps or sessions never interleave clicks and keys.
+    const result = ACTIONS.has(msg.name) ? await queued(() => h(args)) : await h(args);
+    if (!QUIET.has(msg.name)) void pingIndicator();
+    reply(true, result);
   } catch (e) {
     reply(false, undefined, (e as Error)?.message ?? String(e));
   }
