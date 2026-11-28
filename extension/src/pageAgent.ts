@@ -315,39 +315,67 @@ export function pageAgent(op: string, arg: any): any {
         return { desc: describe(resolve(arg.target)) };
       case "cursor":
       case "indicator":
+      case "takeover":
+      case "expect":
       case "uiHide":
       case "uiShow": {
-        // Chromancer's on-page layer: pointer, element outline, click ring, the "working" frame and a
-        // Stop pill. One closed shadow root that ignores the mouse (except the Stop button), so the page
-        // can't see, style or click it. Everything fades out on its own when activity stops.
-        type Layer = { host: HTMLElement; root: ShadowRoot; pos?: { x: number; y: number }; anim?: Animation };
+        // Chromancer's on-page layer: pointer, element outline, click ring, the "working" frame and the
+        // pill (Take over / Done / Stop). One closed shadow root that ignores the mouse except the pill's
+        // buttons, so the page can't see, style or click it. Fades out on its own when activity stops.
+        type Layer = {
+          host: HTMLElement;
+          root: ShadowRoot;
+          pos?: { x: number; y: number };
+          anim?: Animation;
+          setMode?: (mode: "working" | "you", reason?: string) => void;
+        };
         let L = G.__chromancerUi as Layer | undefined;
+        if (op === "expect") {
+          // Chromancer is about to send input: don't mistake it for the user taking over.
+          G.__chromancerExpectUntil = performance.now() + Number(arg.ms ?? 1000);
+          return { ok: true };
+        }
         if (op === "uiHide" || op === "uiShow") {
           if (L?.host.isConnected) L.host.style.visibility = op === "uiHide" ? "hidden" : "visible";
           return { ok: true };
         }
         const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const CH = (globalThis as any).chrome; // extension API; absent in isolated mode
+        const canTalk = !!CH?.runtime?.sendMessage;
         if (!L || !L.host.isConnected) {
           const host = document.createElement("chromancer-layer");
           host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
           const root = host.attachShadow({ mode: "closed" });
           root.innerHTML = `<style>
             :host{all:initial}
-            .frame{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s ease;
+            .frame{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s ease,box-shadow .45s ease;
               box-shadow:inset 0 0 0 2px rgba(139,92,246,.55),inset 0 0 18px 2px rgba(139,92,246,.45),inset 0 0 48px 6px rgba(124,58,237,.18)}
+            .frame.you{box-shadow:inset 0 0 0 3px rgba(245,158,11,.8),inset 0 0 20px 3px rgba(245,158,11,.45),inset 0 0 52px 8px rgba(217,119,6,.18)}
             .frame.on{opacity:1}
             .frame.on.pulse{animation:glow 2.6s ease-in-out infinite}
             @keyframes glow{0%,100%{opacity:.75}50%{opacity:1}}
             .pill{position:fixed;left:50%;bottom:18px;transform:translate(-50%,12px);opacity:0;transition:opacity .3s,transform .3s;
-              display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;pointer-events:none;
-              font:500 13px/1.2 system-ui,"Segoe UI",sans-serif;color:#f5f3ff;background:rgba(24,16,48,.92);
+              display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;pointer-events:none;max-width:min(640px,92vw);
+              font:500 13px/1.25 system-ui,"Segoe UI",sans-serif;color:#f5f3ff;background:rgba(24,16,48,.94);
               box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px rgba(167,139,250,.35);backdrop-filter:blur(6px)}
+            .pill.you{background:rgba(40,26,6,.95);box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px rgba(245,158,11,.55);border-radius:18px}
             .pill.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-            .dot{width:8px;height:8px;border-radius:50%;background:#a78bfa;box-shadow:0 0 0 0 rgba(167,139,250,.6);animation:beat 1.6s ease-out infinite}
+            .txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+            .why{font-size:12px;color:#fde68a;display:none}
+            .pill.you .why:not(:empty){display:block}
+            .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#a78bfa;box-shadow:0 0 0 0 rgba(167,139,250,.6);animation:beat 1.6s ease-out infinite}
+            .pill.you .dot{background:#f59e0b;animation:none}
             @keyframes beat{0%{box-shadow:0 0 0 0 rgba(167,139,250,.6)}100%{box-shadow:0 0 0 9px rgba(167,139,250,0)}}
-            .stop{all:unset;cursor:pointer;font:600 12px/1 system-ui,"Segoe UI",sans-serif;color:#fff;background:#7c3aed;padding:6px 11px;border-radius:999px}
+            button{all:unset;flex:none;cursor:pointer;font:600 12px/1 system-ui,"Segoe UI",sans-serif;color:#fff;padding:7px 11px;border-radius:999px}
+            button:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
+            .take{background:rgba(255,255,255,.12)}
+            .take:hover{background:rgba(255,255,255,.2)}
+            .stop{background:#7c3aed}
             .stop:hover{background:#6d28d9}
-            .stop:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
+            .done{display:none;background:#f59e0b;color:#1c1203}
+            .done:hover{background:#fbbf24}
+            .pill.you .done{display:inline-block}
+            .pill.you .take,.pill.you .stop{display:none}
             .cur{position:fixed;left:0;top:0;opacity:0;transition:opacity .25s;will-change:transform;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
             .tag{position:absolute;left:18px;top:20px;font:600 11px/1 system-ui,"Segoe UI",sans-serif;color:#fff;background:#7c3aed;padding:4px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
             .box{position:fixed;border:2px solid #a78bfa;border-radius:6px;background:rgba(167,139,250,.10);box-shadow:0 0 0 4px rgba(124,58,237,.16);opacity:0;transition:opacity .25s}
@@ -357,45 +385,100 @@ export function pageAgent(op: string, arg: any): any {
           <div class="frame"></div>
           <div class="box"></div>
           <div class="cur"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 1.5 L2 21 L7.2 16.4 L10.6 24.2 L14 22.7 L10.7 15 L18 15 Z" fill="#fff" stroke="#5b21b6" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag"></span></div>
-          <div class="pill" role="status" aria-live="polite"><span class="dot"></span><span class="msg"></span><button class="stop" type="button">Stop</button></div>`;
+          <div class="pill" role="status" aria-live="polite"><span class="dot"></span><span class="txt"><span class="msg"></span><span class="why"></span></span><button class="take" type="button">Take over</button><button class="done" type="button"></button><button class="stop" type="button">Stop</button></div>`;
           (document.body ?? document.documentElement).appendChild(host);
-          L = { host, root };
+          const q = (s: string) => root.querySelector(s) as HTMLElement;
+          const layerObj: Layer = { host, root };
+          layerObj.setMode = (mode, reason) => {
+            G.__chromancerMode = mode;
+            const lbl = String(G.__chromancerLabel ?? "Claude");
+            q(".frame").classList.toggle("you", mode === "you");
+            q(".pill").classList.toggle("you", mode === "you");
+            q(".msg").textContent = mode === "you" ? "You're in control" : `🔮 ${lbl} is working`;
+            q(".why").textContent = mode === "you" && reason ? `${lbl} asks: ${reason}` : "";
+            q(".done").textContent = `Done – give back to ${lbl}`;
+            q(".frame").classList.add("on");
+            q(".pill").classList.add("on");
+            if (mode === "you") {
+              q(".cur").style.opacity = "0";
+              q(".box").style.opacity = "0";
+              clearTimeout(G.__chromancerIdleT); // stays until you click Done
+            }
+          };
+          L = layerObj;
           G.__chromancerUi = L;
-          const CH = (globalThis as any).chrome; // extension API; absent in isolated mode
-          const canStop = !!CH?.runtime?.sendMessage;
-          if (!canStop) (root.querySelector(".stop") as HTMLElement).remove();
-          root.querySelector(".stop")?.addEventListener("click", () => {
-            const msg = root.querySelector(".msg") as HTMLElement;
-            msg.textContent = "Stopping…";
-            CH.runtime
-              .sendMessage({ type: "stopFromPage" })
-              .then(() => {
-                msg.textContent = "Chromancer paused here. Resume from the 🔮 icon.";
-                (root.querySelector(".stop") as HTMLElement).style.display = "none";
-                (root.querySelector(".frame") as HTMLElement).classList.remove("on");
-                setTimeout(() => root.querySelector(".pill")!.classList.remove("on"), 4000);
-              })
-              .catch(() => (msg.textContent = "Couldn't reach Chromancer. Use the 🔮 icon to pause."));
-          });
+          if (!canTalk) {
+            q(".take").remove();
+            q(".stop").remove();
+            q(".done").remove();
+          } else {
+            const send = (type: string) => CH.runtime.sendMessage({ type }).catch(() => (q(".msg").textContent = "Couldn't reach Chromancer. Use the 🔮 icon."));
+            q(".take").addEventListener("click", () => {
+              layerObj.setMode!("you");
+              void send("takeOver");
+            });
+            q(".done").addEventListener("click", () => {
+              layerObj.setMode!("working");
+              q(".msg").textContent = `🔮 Back to ${String(G.__chromancerLabel ?? "Claude")}`;
+              void send("giveBack");
+            });
+            q(".stop").addEventListener("click", () => {
+              q(".msg").textContent = "Stopping…";
+              CH.runtime
+                .sendMessage({ type: "stopFromPage" })
+                .then(() => {
+                  q(".msg").textContent = "Chromancer paused here. Resume from the 🔮 icon.";
+                  q(".take").style.display = "none";
+                  q(".stop").style.display = "none";
+                  q(".frame").classList.remove("on");
+                  setTimeout(() => q(".pill").classList.remove("on"), 4000);
+                })
+                .catch(() => (q(".msg").textContent = "Couldn't reach Chromancer. Use the 🔮 icon to pause."));
+            });
+            // Clicking or typing on the page yourself while Chromancer is working = taking over.
+            const onUser = (e: Event) => {
+              if (!e.isTrusted || G.__chromancerMode === "you") return;
+              if (!q(".frame").classList.contains("on")) return; // only while it's actively working here
+              if (performance.now() < (G.__chromancerExpectUntil ?? 0)) return; // that was Chromancer's own input
+              if (e.composedPath().includes(host)) return; // our own pill buttons
+              if (e instanceof KeyboardEvent && (e.ctrlKey || e.metaKey || e.altKey || ["Shift", "Control", "Alt", "Meta"].includes(e.key))) return;
+              layerObj.setMode!("you");
+              void send("takeOver");
+            };
+            addEventListener("pointerdown", onUser, true);
+            addEventListener("keydown", onUser, true);
+          }
         }
         const layer = L;
         const $ = (s: string) => layer.root.querySelector(s) as HTMLElement;
-        const label = String(arg.label ?? "Claude");
+        const label = String(arg.label ?? G.__chromancerLabel ?? "Claude");
+        G.__chromancerLabel = label;
         layer.host.style.visibility = "visible";
+
+        if (op === "takeover") {
+          if (arg.mode === "you") layer.setMode!("you", arg.reason ? String(arg.reason) : undefined);
+          else {
+            layer.setMode!("working");
+            clearTimeout(G.__chromancerIdleT);
+            G.__chromancerIdleT = setTimeout(() => {
+              $(".frame").classList.remove("on");
+              $(".pill").classList.remove("on");
+            }, Number(arg.idleMs ?? 300_000)); // stays while the AI session is active (5 min quiet)
+          }
+          return { mode: G.__chromancerMode };
+        }
+        if (G.__chromancerMode === "you") return { ms: 0, mode: "you" }; // the user has the wheel: draw nothing
 
         // working frame + pill, kept alive by every command; fades ~25 s after the last one
         if (arg.frame !== false) {
-          $(".frame").classList.add("on");
+          layer.setMode!("working");
           $(".frame").classList.toggle("pulse", !reduce);
-          $(".msg").textContent = `🔮 ${label} is working`;
-          if (layer.root.querySelector(".stop")) ($(".stop") as HTMLElement).style.display = "";
-          $(".pill").classList.add("on");
           clearTimeout(G.__chromancerIdleT);
           G.__chromancerIdleT = setTimeout(() => {
             $(".frame").classList.remove("on");
             $(".pill").classList.remove("on");
             $(".cur").style.opacity = "0";
-          }, 25_000);
+          }, Number(arg.idleMs ?? 300_000)); // stays while the AI session is active (5 min quiet)
         }
         if (op === "indicator") return { shown: true };
 

@@ -33,6 +33,7 @@ Chromancer is small and open, talks **only to `127.0.0.1`**, has **no telemetry*
 - 🔎 **AI-friendly page snapshots.** Interactive elements listed with short refs (`e12`, `f2:e5`), grouped by page region.
 - 🛠️ **DevTools.** Console and errors, network requests and response bodies, cookies and storage (secrets masked), device emulation, performance metrics, dialogs and file uploads.
 - 👀 **You can see what it's doing, and stop it.** Controlled tabs go into a tab group named after the AI app (🔮 Claude, 🔮 Antigravity…). While it works, the page gets a soft glowing frame and a **"🔮 Claude is working · Stop"** pill. A labelled pointer glides naturally to each element, outlines it and rings on click.
+- 🤝 **Take over any time, hand back with one click.** Click or type on the page (or press **Take over**) and Chromancer steps back, with an amber *"You're in control"* banner. Press **Done** to give it back. The AI can also ask you, for a CAPTCHA, login, 2FA code or payment. While you're in control, the AI can't act on, read or screenshot the page, and console/network recording on that tab is switched off.
 - ⚡ **Smooth and quick.** It waits only as long as the page needs (about 0.15 s for a simple click, longer only when a page loads), queues actions one at a time per profile, and stays attached while working so Chrome's debugging bar doesn't flicker.
 - 👥 **Many sessions, many tools.** A shared local service lets several Claude sessions and other AI tools use Chromancer at the same time.
 - 🛡️ **Safety first.** Blocked-site list (banking and password managers by default), `eval_js` off by default, cookie and token values hidden by default, uploads only from folders you allow, per-action audit log, and a pause button in the extension.
@@ -114,6 +115,7 @@ The first time, a pairing page opens in that profile. The extension pairs on its
 | Actions | `click`, `hover`, `type`, `press_key`, `select_option`, `check`, `scroll`, `wait_for` |
 | DevTools | `devtools_watch`, `console_logs`, `network_requests`, `network_response`, `cookies_get`, `storage_get`, `emulate`, `performance_metrics`, `eval_js` (off by default) |
 | Pages | `handle_dialog` (alert/confirm/prompt), `upload_file` |
+| Hand-over | `wait_for_user` (you take over for CAPTCHAs, logins, payments… and click Done) |
 | Isolated mode | `isolated_start`, `isolated_stop`, or `profile: "isolated"` on any tool |
 | Utility | `batch` (several steps in one call), `extension_reload` |
 
@@ -122,7 +124,8 @@ The first time, a pairing page opens in that profile. The extension pairs on its
 - Calls without a `tabId` go to the **working tab**: the tab Chromancer last opened or used, not whichever window you clicked last.
 - **Which tab is controlled?** Every tab Chromancer works in joins a purple tab group named `🔮 <AI app>`. The name comes from the connected MCP client, so several apps at once get separate groups.
 - **Where is it clicking?** A pointer labelled with the app's name glides to each target first: travel time grows with distance, on a gentle curve. It outlines the target and rings on click. It ignores the mouse, lives in a closed shadow DOM, fades when idle, respects "reduce motion", and can be turned off with `"showCursor": false`.
-- **Is it working right now? Stop it.** A soft glowing frame and a *"🔮 Claude is working · Stop"* pill show on the page while commands arrive, and fade about 25 s after the last one. **Stop** pauses Chromancer in that profile, and you resume from the 🔮 icon. Turn the frame off with `"showWorkingFrame": false`.
+- **Is it working right now? Stop it.** A soft glowing frame and a *"🔮 Claude is working · Take over · Stop"* pill show on the AI's tab while its session is active (5 minutes after the last command), and come back after page loads. **Stop** pauses Chromancer in that profile, and you resume from the 🔮 icon. Turn the frame off with `"showWorkingFrame": false`.
+- **Take over / give back.** While the AI session is active, clicking or typing on its tab (or pressing **Take over**) switches to an amber *"You're in control"* banner. The AI can also ask with `wait_for_user` ("Please solve the CAPTCHA, then click Done"). Until you press **Done – give back** (on the page or in the 🔮 popup), every tool on that profile is refused except harmless bookkeeping. That tab's console and network recording is switched off and cleared, so the AI never sees what you typed. The banner survives page changes, and closing the tab also hands back. Each `wait_for_user` call waits up to 50 s (most MCP apps cancel tool calls after 60 s) and says "still waiting" so the AI can call again.
 - Screenshots hide Chromancer's own pointer and frame, so the AI sees the page as it is (pass `showOverlay: true` to include them). Background tabs are captured without switching to them.
 - While Chromancer is working, Chrome shows a *"Chromancer started debugging this browser"* bar. It stays steady instead of flickering, and goes away 5 minutes after the last action, when you pause, or a minute after the AI app disconnects.
 
@@ -178,6 +181,7 @@ node test/live-phase3.mjs "My Profile"   # fills a local test form
 node test/live-phase4.mjs isolated       # iframes, console, network, dialogs, upload, emulation
 node test/live-shared.mjs "My Profile"   # two sessions at once + service restart
 node test/timing.mjs "My Profile"        # how long each step takes
+node test/try-takeover.mjs "My Profile"  # hands-on: you take over, give back, then Claude asks you
 ```
 
 After changing extension code, run `npm run build` and ask the assistant to call `extension_reload`, or click ↻ in `chrome://extensions`.

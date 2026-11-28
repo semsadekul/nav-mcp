@@ -104,7 +104,9 @@ export type CommandName =
   | "performance_metrics"
   | "eval_js"
   | "handle_dialog"
-  | "upload_file";
+  | "upload_file"
+  // take over / give back
+  | "wait_for_user";
 
 export interface TabInfo {
   tabId: number;

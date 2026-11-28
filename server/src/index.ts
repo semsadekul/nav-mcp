@@ -906,6 +906,38 @@ tool(
   { needsProfile: false },
 );
 
+// ---- take over / give back ------------------------------------------------------------------
+
+tool(
+  "wait_for_user",
+  {
+    description:
+      "Hand the tab to the user and wait until they click Done. Use it for CAPTCHAs, logins, 2FA codes, payments, " +
+      "or anything the user should type themselves. The page shows an amber \"You're in control\" banner with your " +
+      "reason. While the user is in control, every other tool on that profile is refused; the user can also take " +
+      "over on their own by clicking on the page, and then you must call this to wait. Returns when they hand back " +
+      "or after timeoutSeconds (default 50) with stillWaiting=true: then simply call it again to keep waiting. " +
+      "(Most MCP apps cancel a tool call after 60 s, so keep each wait under that.)",
+    inputSchema: {
+      reason: z.string().max(200).optional().describe('Shown to the user, e.g. "Please solve the CAPTCHA, then click Done."'),
+      timeoutSeconds: z.number().int().positive().max(900).optional().describe("Default 50. Only raise it if your MCP app allows long tool calls."),
+      tabId: tabArg,
+      profile: profileArg,
+    },
+  },
+  async ({ reason, timeoutSeconds, tabId }, p) => {
+    if (p === ISOLATED) return fail("wait_for_user works in real Chrome profiles; the isolated browser has no hand-over banner.");
+    const ms = (timeoutSeconds ?? 50) * 1000;
+    const r = await route.call<any>(p!, "wait_for_user", { tabId, reason, timeoutMs: ms }, ms + 15_000);
+    if (r.stillWaiting) {
+      return text(`Still waiting: the user hasn't clicked Done after ${Math.round(r.waitedMs / 1000)}s. Call wait_for_user again to keep waiting.`);
+    }
+    return text(`The user handed control back after ${Math.round(r.waitedMs / 1000)}s.
+Page: ${r.title || "(untitled)"} | ${r.url}
+Take a fresh snapshot before acting: the page may have changed.`);
+  },
+);
+
 // ---- start ----------------------------------------------------------------------
 
 server.server.oninitialized = () => {

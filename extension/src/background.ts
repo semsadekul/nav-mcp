@@ -44,7 +44,9 @@ async function setState(s: ConnState, err = "") {
   connState = s;
   if (err) lastError = err;
   const { paused } = await getStored();
-  const [text, color] = paused
+  const [text, color] = takeover
+    ? ["YOU", "#f59e0b"]
+    : paused
     ? ["II", "#f59e0b"]
     : s === "connected"
       ? ["ON", "#14b8a6"]
@@ -171,6 +173,14 @@ void connect();
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (msg?.type === "takeOver" && sender.tab?.id !== undefined) {
+    void startTakeover(sender.tab.id, "user").then(() => reply({ ok: true }));
+    return true;
+  }
+  if (msg?.type === "giveBack") {
+    void giveBack().then((ok) => reply({ ok }));
+    return true;
+  }
   if (msg?.type === "stopFromPage") {
     // the Stop pill Chromancer draws on pages it controls
     void (async () => {
@@ -199,7 +209,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await connect();
     }
     const s = await getStored();
-    reply({ state: connState, profileDir: s.profileDir ?? null, paused: !!s.paused, lastError, version: VERSION });
+    reply({
+      state: connState,
+      profileDir: s.profileDir ?? null,
+      paused: !!s.paused,
+      lastError,
+      version: VERSION,
+      takeover: takeover ? { by: takeover.by, reason: takeover.reason, client: ui.client } : null,
+    });
   })();
   return true; // async reply
 });
@@ -485,9 +502,98 @@ async function acrossFrames(tabId: number, op: "snapshot" | "find", arg: Record<
   return { ...top, lines, count, total, truncated: total > count, frames: m.size - 1 };
 }
 
-/** Keep the "working" frame and Stop pill up on the working tab while commands keep coming. */
+// ---- take over / give back ------------------------------------------------------------------
+// You can take the wheel at any time (click or type on the page, or press "Take over"), and the AI can
+// ask you to (wait_for_user: CAPTCHAs, logins, payments). While you're in control Chromancer refuses
+// to act on or read the profile, and it stops recording console/network on that tab. "Done" hands back.
+
+interface Takeover {
+  tabId: number;
+  by: "user" | "agent";
+  reason?: string;
+  since: number;
+}
+let takeover: Takeover | null = null;
+let giveBackWaiters: Array<(handedBack: boolean) => void> = [];
+void chrome.storage.session.get("takeover").then((v) => (takeover = (v as { takeover?: Takeover }).takeover ?? takeover));
+
+/** Commands still allowed while the user is in control (they don't touch or read the page). */
+const TAKEOVER_OK = new Set<string>(["tabs_list", "current_url", "focus", "wait_for_user", "reload_extension"]);
+
+async function showTakeoverUi(tabId: number, mode: "you" | "working", reason?: string) {
+  await chrome.scripting
+    .executeScript({ target: { tabId, frameIds: [0] }, func: pageAgent, args: ["takeover", { mode, reason, label: ui.client }] })
+    .catch(() => {});
+}
+
+async function startTakeover(tabId: number, by: Takeover["by"], reason?: string) {
+  const changed = !takeover || takeover.tabId !== tabId || (reason && takeover.reason !== reason);
+  takeover = { tabId, by, reason: reason ?? takeover?.reason, since: takeover?.since ?? Date.now() };
+  await chrome.storage.session.set({ takeover });
+  await stopWatch(tabId).catch(() => {}); // don't record what the user does while they're in control
+  if (changed) await showTakeoverUi(tabId, "you", takeover.reason);
+  await setState(connState);
+}
+
+async function giveBack() {
+  if (!takeover) return false;
+  const tabId = takeover.tabId;
+  takeover = null;
+  await chrome.storage.session.remove("takeover");
+  const waiters = giveBackWaiters;
+  giveBackWaiters = [];
+  for (const w of waiters) w(true);
+  await showTakeoverUi(tabId, "working");
+  await setState(connState);
+  return true;
+}
+
+function waitForGiveBack(ms: number): Promise<boolean> {
+  if (!takeover) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      giveBackWaiters = giveBackWaiters.filter((w) => w !== done);
+      resolve(false);
+    }, ms);
+    const done = (v: boolean) => {
+      clearTimeout(timer);
+      resolve(v);
+    };
+    giveBackWaiters.push(done);
+  });
+}
+
+// the page reloads or navigates while you're in control: bring the amber banner back
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (takeover && id === takeover.tabId && change.status === "complete") void showTakeoverUi(id, "you", takeover.reason);
+});
+// closing that tab ends the takeover
+chrome.tabs.onRemoved.addListener((id) => {
+  if (takeover && id === takeover.tabId) void giveBack();
+});
+
+/** Tell the page "this input is Chromancer's", so it isn't mistaken for the user taking over. */
+async function expectInput(tabId: number | undefined, ms: number) {
+  if (tabId === undefined) return;
+  await chrome.scripting
+    .executeScript({ target: { tabId, frameIds: [0] }, func: pageAgent, args: ["expect", { ms }] })
+    .catch(() => {});
+}
+
+let lastCommandAt = 0;
+const SESSION_IDLE_MS = 5 * 60_000;
+
+// The AI's tab reloads or navigates mid-session: put the frame (and take-over detection) back right away.
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status !== "complete" || takeover || Date.now() - lastCommandAt > SESSION_IDLE_MS) return;
+  void getWorkTab().then((w) => {
+    if (w === id) void pingIndicator();
+  });
+});
+
+/** Keep the "working" frame and Stop pill up on the working tab while the AI session is active. */
 async function pingIndicator() {
-  if (!ui.frame) return;
+  if (!ui.frame || takeover) return;
   const w = await getWorkTab();
   if (w === undefined || dialogs.has(w)) return;
   await chrome.scripting
@@ -858,6 +964,27 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     return afterAction(t.id!, { uploadedTo: m.desc, files: after.files });
   },
 
+  async wait_for_user({ tabId, reason, timeoutMs }) {
+    const limit = Math.min(Number(timeoutMs) || 50_000, 900_000);
+    if (!takeover) {
+      const t = await activeTab(tabId);
+      await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+      await startTakeover(t.id!, "agent", reason ? String(reason) : undefined);
+    } else if (reason && reason !== takeover.reason) {
+      await startTakeover(takeover.tabId, takeover.by, String(reason));
+    }
+    const started = Date.now();
+    const tab = takeover!.tabId;
+    const handedBack = await waitForGiveBack(limit);
+    const t = await chrome.tabs.get(tab).catch(() => null);
+    return {
+      handedBack,
+      stillWaiting: !handedBack,
+      waitedMs: Date.now() - started,
+      url: t?.url ?? "",
+      title: t?.title ?? "",
+    };
+  },
   async reload_extension() {
     setTimeout(() => chrome.runtime.reload(), 200);
     return true;
@@ -892,10 +1019,30 @@ async function runCommand(msg: CommandMsg) {
   if (typeof __client === "string" && __client) ui.client = __client.slice(0, 24);
   ui.cursor = __cursor !== false;
   ui.frame = __frame !== false;
+  if (takeover && !TAKEOVER_OK.has(msg.name)) {
+    return reply(
+      false,
+      undefined,
+      `The user has taken control of this profile's tab${takeover.reason ? ` (you asked: ${takeover.reason})` : ""}. ` +
+        `Don't act until they hand back: call wait_for_user to wait for them to click Done.`,
+    );
+  }
   try {
     // Actions run one at a time per profile, so two AI apps or sessions never interleave clicks and keys.
-    const result = ACTIONS.has(msg.name) ? await queued(() => h(args)) : await h(args);
-    if (!QUIET.has(msg.name)) void pingIndicator();
+    const target = typeof args.tabId === "number" ? (args.tabId as number) : await getWorkTab();
+    const run = async () => {
+      await expectInput(target, 30_000);
+      try {
+        return await h(args);
+      } finally {
+        await expectInput(target, 600); // brief grace for the last events to arrive
+      }
+    };
+    const result = ACTIONS.has(msg.name) ? await queued(run) : await h(args);
+    if (!QUIET.has(msg.name)) {
+      lastCommandAt = Date.now();
+      void pingIndicator();
+    }
     reply(true, result);
   } catch (e) {
     reply(false, undefined, (e as Error)?.message ?? String(e));
