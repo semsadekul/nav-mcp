@@ -7,7 +7,7 @@ import {
   type ExtToServer,
   type ServerToExt,
 } from "../../shared/protocol.js";
-import { loadConfig, newSecret, safeEqual, saveConfig } from "./config.js";
+import { loadConfig, newSecret, safeEqual, updateConfig } from "./config.js";
 import { pairPage } from "./pairPage.js";
 
 interface Connection {
@@ -192,8 +192,11 @@ export class Bridge {
       if (n.profileDir.toLowerCase() !== msg.profileDir.toLowerCase()) return reject("Pairing code is for another profile.");
       n.done = true;
       token = newSecret();
-      cfg.tokens[n.profileDir] = token;
-      saveConfig(cfg);
+      const profileDir = n.profileDir;
+      const newToken = token;
+      updateConfig((c) => {
+        c.tokens = { ...c.tokens, [profileDir]: newToken };
+      });
       msg = { ...msg, profileDir: n.profileDir };
     } else if (msg.type === "hello") {
       const hello = msg;

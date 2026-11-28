@@ -254,7 +254,7 @@ export function pageAgent(op: string, arg: any): any {
         const y = Math.round(r.top + r.height / 2);
         const top = document.elementFromPoint(x, y);
         const covered = top && !(top === el || el.contains(top) || top.contains(el)) ? describe(top) : null;
-        return { x, y, desc: describe(el), covered };
+        return { x, y, left: r.left, top: r.top, w: r.width, h: r.height, desc: describe(el), covered };
       }
       case "focus": {
         const el = resolve(arg.target) as HTMLElement;
@@ -313,6 +313,60 @@ export function pageAgent(op: string, arg: any): any {
       }
       case "describe":
         return { desc: describe(resolve(arg.target)) };
+      case "cursor": {
+        // Visible pointer so people can see what the AI is doing. Lives in a closed shadow root,
+        // ignores the mouse (pointer-events:none) and fades out when idle.
+        const HOST = "chromancer-pointer";
+        let ui = G.__chromancerUi as { host: HTMLElement; root: ShadowRoot } | undefined;
+        if (!ui || !ui.host.isConnected) {
+          const host = document.createElement(HOST);
+          host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
+          const root = host.attachShadow({ mode: "closed" });
+          root.innerHTML = `<style>
+            :host{all:initial}
+            .cur{position:fixed;left:0;top:0;transform:translate(-40px,-40px);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .4s;will-change:transform;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+            .tag{position:absolute;left:18px;top:20px;font:600 11px/1 system-ui,Segoe UI,sans-serif;color:#fff;background:#7c3aed;padding:4px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+            .box{position:fixed;border:2px solid #a78bfa;border-radius:6px;background:rgba(167,139,250,.12);box-shadow:0 0 0 4px rgba(124,58,237,.18);opacity:0;transition:opacity .25s}
+            .ripple{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #a78bfa;animation:rip .5s ease-out forwards}
+            @keyframes rip{from{transform:scale(.6);opacity:1}to{transform:scale(3.2);opacity:0}}
+          </style>
+          <div class="box"></div>
+          <div class="cur"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 1.5 L2 21 L7.2 16.4 L10.6 24.2 L14 22.7 L10.7 15 L18 15 Z" fill="#fff" stroke="#5b21b6" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag"></span></div>`;
+          (document.body ?? document.documentElement).appendChild(host);
+          ui = { host, root };
+          G.__chromancerUi = ui;
+        }
+        const cur = ui.root.querySelector(".cur") as HTMLElement;
+        const box = ui.root.querySelector(".box") as HTMLElement;
+        (ui.root.querySelector(".tag") as HTMLElement).textContent = `🔮 ${String(arg.label ?? "Claude")}${arg.kind === "type" ? " · typing" : arg.kind === "scroll" ? " · scrolling" : ""}`;
+        cur.style.opacity = "1";
+        cur.style.transform = `translate(${Math.round(arg.x)}px, ${Math.round(arg.y)}px)`;
+        if (arg.box && arg.box.w > 0) {
+          Object.assign(box.style, {
+            left: `${arg.box.left - 3}px`, top: `${arg.box.top - 3}px`, width: `${arg.box.w + 2}px`, height: `${arg.box.h + 2}px`, opacity: "1",
+          });
+        }
+        if (arg.kind === "click") {
+          setTimeout(() => {
+            const rp = document.createElement("div");
+            rp.className = "ripple";
+            rp.style.left = `${arg.x}px`;
+            rp.style.top = `${arg.y}px`;
+            ui!.root.appendChild(rp);
+            setTimeout(() => rp.remove(), 600);
+          }, 230);
+        }
+        clearTimeout(G.__chromancerBoxT);
+        G.__chromancerBoxT = setTimeout(() => (box.style.opacity = "0"), 1200);
+        clearTimeout(G.__chromancerFadeT);
+        G.__chromancerFadeT = setTimeout(() => (cur.style.opacity = "0.35"), 8000);
+        clearTimeout(G.__chromancerGoneT);
+        G.__chromancerGoneT = setTimeout(() => {
+          ui!.host.remove();
+          G.__chromancerUi = undefined;
+        }, 90_000);
+        return { shown: true };
+      }
       case "synthClick": {
         // fallback when real coordinates can't be computed (rare nested cross-origin frames)
         const el = resolve(arg.target) as HTMLElement;

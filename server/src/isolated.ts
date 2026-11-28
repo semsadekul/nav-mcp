@@ -294,16 +294,28 @@ export class IsolatedBrowser {
   }
 
   private async point(id: number, page: Page, loc: { frame: Frame; target: any }) {
-    const p = await this.agent<{ x: number; y: number; desc: string; covered: string | null }>(id, loc.frame, "point", { target: loc.target });
-    let x = p.x;
-    let y = p.y;
+    const p = await this.agent<{ x: number; y: number; left: number; top: number; w: number; h: number; desc: string; covered: string | null }>(
+      id, loc.frame, "point", { target: loc.target },
+    );
+    let dx = 0;
+    let dy = 0;
     if (loc.frame !== page.mainFrame()) {
       const box = await (await loc.frame.frameElement()).boundingBox();
       if (!box) throw new Error("The element's frame is not visible.");
-      x += box.x;
-      y += box.y;
+      dx = box.x;
+      dy = box.y;
     }
-    return { ...p, x: Math.round(x), y: Math.round(y) };
+    return { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy), left: p.left + dx, top: p.top + dy };
+  }
+
+  private ui = { client: "Claude", cursor: true };
+
+  /** Same visible pointer as in real profiles (only useful when the window is visible). */
+  private async pointer(id: number, page: Page, p: { x: number; y: number; left?: number; top?: number; w?: number; h?: number }, kind: string) {
+    if (!this.ui.cursor || this.headless) return;
+    const box = p.w ? { left: p.left, top: p.top, w: p.w, h: p.h } : undefined;
+    await this.agent(id, page.mainFrame(), "cursor", { x: p.x, y: p.y, box, kind, label: this.ui.client }).catch(() => {});
+    await sleep(kind === "click" ? 260 : 200);
   }
 
   private async after(id: number, page: Page, extra: Record<string, unknown>) {
@@ -329,7 +341,10 @@ export class IsolatedBrowser {
 
   // ---- commands ----------------------------------------------------------------------------
 
-  async call(name: CommandName | "isolated_status", a: Record<string, any> = {}): Promise<unknown> {
+  async call(name: CommandName | "isolated_status", args: Record<string, any> = {}): Promise<unknown> {
+    const { __client, __cursor, ...a } = args;
+    if (typeof __client === "string" && __client) this.ui.client = __client.slice(0, 24);
+    this.ui.cursor = __cursor !== false;
     switch (name) {
       case "isolated_status":
         return { running: this.running, headless: this.headless, tabs: this.pages.size, startedAt: this.startedAt?.toISOString() };
@@ -432,6 +447,7 @@ export class IsolatedBrowser {
         const { id, page } = this.tab(a.tabId);
         const loc = await this.locate(id, page, a.target);
         const p = await this.point(id, page, loc);
+        await this.pointer(id, page, p, "click");
         const mods = this.modifiers(a.modifiers);
         for (const m of mods) await page.keyboard.down(m);
         await this.untilDialog(id, page.mouse.click(p.x, p.y, { button: a.button ?? "left", clickCount: a.double ? 2 : 1 }));
@@ -442,6 +458,7 @@ export class IsolatedBrowser {
         const { id, page } = this.tab(a.tabId);
         const loc = await this.locate(id, page, a.target);
         const p = await this.point(id, page, loc);
+        await this.pointer(id, page, p, "hover");
         await page.mouse.move(p.x, p.y);
         return this.after(id, page, { hovered: p.desc });
       }
@@ -451,6 +468,7 @@ export class IsolatedBrowser {
         if (a.target) {
           const loc = await this.locate(id, page, a.target);
           const p = await this.point(id, page, loc);
+          await this.pointer(id, page, p, "type");
           await this.untilDialog(id, page.mouse.click(p.x, p.y));
           const f = await this.agent<{ desc: string }>(id, loc.frame, "focus", { target: loc.target, clear: a.clear });
           desc = f.desc;
@@ -482,6 +500,7 @@ export class IsolatedBrowser {
         const s = await this.agent<{ checked: boolean; desc: string }>(id, loc.frame, "state", { target: loc.target });
         if (s.checked === !!a.checked) return { unchanged: s.desc };
         const p = await this.point(id, page, loc);
+        await this.pointer(id, page, p, "click");
         await page.mouse.click(p.x, p.y);
         const after = await this.agent<{ checked: boolean; desc: string }>(id, loc.frame, "state", { target: loc.target });
         if (after.checked !== !!a.checked) throw new Error(`Clicked, but ${after.desc} did not change. It may need a click on its label instead.`);

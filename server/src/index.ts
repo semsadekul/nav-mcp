@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { CommandName, TabInfo } from "../../shared/protocol.js";
 import { audit } from "./audit.js";
 import { BridgeClient } from "./bridgeClient.js";
-import { configDir, extensionDir, loadConfig, saveConfig } from "./config.js";
+import { configDir, extensionDir, loadConfig, updateConfig } from "./config.js";
 import { checkUrl } from "./policy.js";
 import { chromeExe, launchProfile, listProfiles, resolveProfile } from "./profiles.js";
 import { ISOLATED, IsolatedBrowser } from "./isolated.js";
@@ -19,10 +19,29 @@ let currentProfile: string | null = null;
 const iso = new IsolatedBrowser(() => chromeExe(cfg));
 
 /** Send a command to a real profile (through its extension) or to the isolated browser. */
+/** Friendly name of the connected AI app, shown on the tab group and the on-page pointer. */
+let clientLabel = "Claude";
+const KNOWN_CLIENTS: Array<[RegExp, string]> = [
+  [/claude/i, "Claude"],
+  [/antigravity/i, "Antigravity"],
+  [/cursor/i, "Cursor"],
+  [/windsurf|codeium/i, "Windsurf"],
+  [/vscode|visual studio code|copilot/i, "VS Code"],
+  [/gemini/i, "Gemini"],
+  [/codex|openai/i, "Codex"],
+];
+function labelFor(name?: string) {
+  if (!name) return "Claude";
+  for (const [re, label] of KNOWN_CLIENTS) if (re.test(name)) return label;
+  return name.length > 18 ? name.slice(0, 18) : name;
+}
+
 const route = {
   call<T = unknown>(profile: string, name: CommandName, args: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
-    if (profile === ISOLATED) return iso.call(name, args) as Promise<T>;
-    return bridge.call<T>(profile, name, args, timeoutMs);
+    // who is driving (tab group + pointer label) and whether to show the pointer
+    const withUi = { ...args, __client: process.env.CHROMANCER_LABEL || clientLabel, __cursor: cfg.showCursor !== false };
+    if (profile === ISOLATED) return iso.call(name, withUi) as Promise<T>;
+    return bridge.call<T>(profile, name, withUi, timeoutMs);
   },
 };
 const isIsolated = (s?: string | null) => !!s && s.trim().toLowerCase() === ISOLATED;
@@ -57,6 +76,7 @@ function run<A extends Record<string, unknown>>(
 ) {
   return async (args: A): Promise<ToolResult> => {
     let profile: string | null = null;
+    loadConfig(); // pick up changes other sessions or the service made to config.json (cheap: checks the file time)
     try {
       if (opts.needsProfile !== false) {
         if (!isIsolated(args.profile as string | undefined)) await bridge.start(); // no-op once connected to the service
@@ -211,8 +231,9 @@ tool(
       const dir = isIsolated(profile) ? ISOLATED : resolveProfile(cfg, profile);
       currentProfile = dir;
       if (save) {
-        cfg.defaultProfile = dir;
-        saveConfig(cfg);
+        updateConfig((c) => {
+          c.defaultProfile = dir;
+        });
       }
       return text(`Current profile: ${dir}${save ? " (saved as default)" : ""}. Connected: ${dir === ISOLATED ? iso.running : bridge.isConnected(dir)}.`);
     },
@@ -227,8 +248,9 @@ tool(
   },
   async ({ alias, profile }) => {
       const dir = resolveProfile(cfg, profile);
-      cfg.aliases[alias] = dir;
-      saveConfig(cfg);
+      updateConfig((c) => {
+        c.aliases = { ...c.aliases, [alias]: dir };
+      });
       return text(`"${alias}" now means ${dir}.`);
     },
   { needsProfile: false },
@@ -876,6 +898,10 @@ tool(
 
 // ---- start ----------------------------------------------------------------------
 
+server.server.oninitialized = () => {
+  clientLabel = labelFor(server.server.getClientVersion()?.name);
+  console.error(`[chromancer] client: ${server.server.getClientVersion()?.name ?? "unknown"} -> "${clientLabel}"`);
+};
 void bridge.start(); // connect to (or start) the shared service in the background
 await server.connect(new StdioServerTransport());
 console.error(`[chromancer] MCP server ${VERSION} ready (config: ${configDir()})`);

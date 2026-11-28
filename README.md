@@ -32,6 +32,7 @@ Chromancer is small and open, talks **only to `127.0.0.1`**, has **no telemetry*
 - 🖱️ **Real input.** Clicks and keystrokes go through Chrome DevTools, so pages see trusted events. Works inside **iframes**, including cross-origin ones.
 - 🔎 **AI-friendly page snapshots.** Interactive elements listed with short refs (`e12`, `f2:e5`), grouped by page region.
 - 🛠️ **DevTools.** Console and errors, network requests and response bodies, cookies and storage (secrets masked), device emulation, performance metrics, dialogs and file uploads.
+- 👀 **You can see what it's doing.** Controlled tabs go into a tab group named after the AI app (🔮 Claude, 🔮 Antigravity…), and a labelled pointer glides to each element, outlines it and shows a ripple on click.
 - 👥 **Many sessions, many tools.** A shared local service lets several Claude sessions and other AI tools use Chromancer at the same time.
 - 🛡️ **Safety first.** Blocked-site list (banking and password managers by default), `eval_js` off by default, cookie and token values hidden by default, uploads only from folders you allow, per-action audit log, and a pause button in the extension.
 
@@ -118,6 +119,8 @@ The first time, a pairing page opens in that profile. The extension pairs on its
 - Every tool takes an optional `profile`: a folder like `Profile 3`, a nickname (`profile_alias`), a unique display name, or `isolated`.
 - Actions target an element by `ref` from `snapshot`/`find` (best), its visible text (`element`), or a CSS `selector`.
 - Calls without a `tabId` go to the **working tab**: the tab Chromancer last opened or used, not whichever window you clicked last.
+- **Which tab is controlled?** Every tab Chromancer works in joins a purple tab group named `🔮 <AI app>`. The name comes from the connected MCP client, so several apps at once get separate groups.
+- **Where is it clicking?** A pointer labelled with the app's name moves to each target first, outlines it, and ripples on click. It ignores the mouse, lives in a closed shadow DOM, fades after a few seconds idle, and can be turned off with `"showCursor": false`.
 - While Chromancer is clicking or typing, Chrome shows a *"Chromancer started debugging this browser"* bar. It disappears 20 seconds after the last action, or stays while console/network capture or emulation is on.
 
 ### Isolated mode
@@ -144,6 +147,7 @@ Chromancer creates its config on first run:
 | `allowEval` | Enables `eval_js` (default `false`) |
 | `allowCookieValues` | `cookies_get` returns cookie values (default `false`: names and flags only) |
 | `allowSecretValues` | `storage_get` reveals token/auth/session-looking keys (default `false`) |
+| `showCursor` | Show the on-page pointer, element outline and click ripple (default `true`) |
 | `uploadFolders` | `upload_file` only sends files from these folders (default Downloads, Desktop, Documents, Pictures) |
 | `chromePath`, `userDataDir` | Override where Chrome and its profiles live |
 | `tokens`, `clientToken` | Pairing and session secrets. Delete a profile's token to force re-pairing. |

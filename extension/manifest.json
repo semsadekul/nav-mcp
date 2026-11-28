@@ -27,7 +27,8 @@
     "alarms",
     "debugger",
     "webNavigation",
-    "cookies"
+    "cookies",
+    "tabGroups"
   ],
   "host_permissions": [
     "<all_urls>"

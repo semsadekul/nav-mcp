@@ -26,6 +26,8 @@ export interface ChromancerConfig {
   allowCookieValues: boolean;
   /** Let storage_get return values of secret-looking keys (token, auth, session…). Off by default. */
   allowSecretValues: boolean;
+  /** Show Chromancer's pointer, element outline and click ripple on pages it controls (default true). */
+  showCursor?: boolean;
   /** upload_file may only send files from inside these folders. */
   uploadFolders: string[];
   /** Override for chrome.exe location. */
@@ -83,27 +85,48 @@ function defaults(): ChromancerConfig {
 }
 
 let cached: ChromancerConfig | null = null;
+let cachedMtime = -1;
 
+/**
+ * Current settings. Several processes share config.json (every AI session and the shared service), so
+ * this re-reads the file whenever it changed on disk. The same object is updated in place, so code
+ * holding a reference always sees the latest values.
+ */
 export function loadConfig(): ChromancerConfig {
-  if (cached) return cached;
   const file = configPath();
-  let cfg = defaults();
-  if (fs.existsSync(file)) {
-    try {
-      cfg = { ...cfg, ...JSON.parse(fs.readFileSync(file, "utf8")) };
-    } catch (e) {
-      throw new Error(`Could not parse ${file}: ${(e as Error).message}`);
-    }
-  } else {
-    fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(defaults(), null, 2));
+  const mtime = fs.statSync(file).mtimeMs;
+  if (cached && mtime === cachedMtime) return cached;
+  let onDisk: Partial<ChromancerConfig>;
+  try {
+    onDisk = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    if (cached) return cached; // mid-write by another process: keep the last good copy
+    throw new Error(`Could not parse ${file}: ${(e as Error).message}`);
   }
-  if (process.env.CHROMANCER_PORT) cfg.port = Number(process.env.CHROMANCER_PORT);
-  cached = cfg;
-  if (!cfg.clientToken) {
-    cfg.clientToken = newSecret();
-    saveConfig(cfg);
+  const fresh: ChromancerConfig = { ...defaults(), ...onDisk };
+  if (process.env.CHROMANCER_PORT) fresh.port = Number(process.env.CHROMANCER_PORT);
+  if (cached) Object.assign(cached, fresh);
+  else cached = fresh;
+  cachedMtime = mtime;
+  if (!cached.clientToken) {
+    updateConfig((c) => {
+      if (!c.clientToken) c.clientToken = newSecret();
+    });
   }
-  return cfg;
+  return cached;
+}
+
+/**
+ * Change settings safely: re-read config.json, apply only this change, write it back, refresh the cache.
+ * (Writing a whole in-memory copy would wipe changes another process made in the meantime.)
+ */
+export function updateConfig(change: (c: ChromancerConfig) => void): ChromancerConfig {
+  const disk = { ...defaults(), ...readConfigFresh() } as ChromancerConfig;
+  change(disk);
+  fs.writeFileSync(configPath(), JSON.stringify(disk, null, 2));
+  cachedMtime = -1;
+  return loadConfig();
 }
 
 /** Read config.json from disk, bypassing the cache (another process may have changed it). */
@@ -113,20 +136,6 @@ export function readConfigFresh(): Partial<ChromancerConfig> {
   } catch {
     return {};
   }
-}
-
-export function saveConfig(cfg: ChromancerConfig): void {
-  cached = cfg;
-  // Re-read and merge so hand edits made while the server runs are not lost.
-  let onDisk: Partial<ChromancerConfig> = {};
-  try {
-    onDisk = JSON.parse(fs.readFileSync(configPath(), "utf8"));
-  } catch {
-    /* first write */
-  }
-  if (onDisk.clientToken) cfg.clientToken = onDisk.clientToken; // first writer wins
-  const merged = { ...onDisk, ...cfg, tokens: { ...(onDisk.tokens ?? {}), ...cfg.tokens } };
-  fs.writeFileSync(configPath(), JSON.stringify(merged, null, 2));
 }
 
 export function newSecret(bytes = 24): string {

@@ -208,7 +208,40 @@ chrome.tabs.onRemoved.addListener((id) => {
   });
 });
 
+// ---- who is driving: tab group + on-page pointer ------------------------------------------
+// The server sends the AI app's name with every command. Tabs Chromancer works in go into a tab
+// group called "🔮 <app>", so you can always see which tab is being controlled and by whom.
+
+const ui = { client: "Claude", cursor: true };
+
+async function ensureGroup(tab: chrome.tabs.Tab) {
+  if (tab.id === undefined || tab.windowId === undefined) return;
+  const title = `🔮 ${ui.client}`;
+  try {
+    if (tab.groupId !== undefined && tab.groupId !== -1) {
+      const g = await chrome.tabGroups.get(tab.groupId);
+      if (g.title === title || g.title?.startsWith("🔮")) return; // already ours (or another Chromancer app's)
+      return; // the user's own group: leave it alone
+    }
+    const [existing] = await chrome.tabGroups.query({ windowId: tab.windowId, title });
+    if (existing) {
+      await chrome.tabs.group({ tabIds: [tab.id], groupId: existing.id });
+    } else {
+      const groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
+      await chrome.tabGroups.update(groupId, { title, color: "purple", collapsed: false });
+    }
+  } catch {
+    /* windows that don't allow groups (popups, apps): skip */
+  }
+}
+
 async function resolveTab(tabId?: number): Promise<chrome.tabs.Tab> {
+  const t = await resolveTabInner(tabId);
+  await ensureGroup(t);
+  return t;
+}
+
+async function resolveTabInner(tabId?: number): Promise<chrome.tabs.Tab> {
   if (typeof tabId === "number") {
     const t = await chrome.tabs.get(tabId);
     await setWorkTab(tabId);
@@ -371,10 +404,35 @@ async function frameOffset(tabId: number, frameId: number): Promise<{ x: number;
 
 /** Scroll a target into view and return its centre in top-level viewport coordinates. */
 async function pointOf(tabId: number, loc: Located) {
-  const p = await agent<{ x: number; y: number; desc: string; covered: string | null }>(tabId, "point", { target: loc.target }, loc.frameId);
+  const p = await agent<{ x: number; y: number; left: number; top: number; w: number; h: number; desc: string; covered: string | null }>(
+    tabId, "point", { target: loc.target }, loc.frameId,
+  );
   const off = await frameOffset(tabId, loc.frameId);
   if (!off) return { ...p, coords: false as const };
-  return { ...p, x: Math.round(p.x + off.x), y: Math.round(p.y + off.y), coords: true as const };
+  return {
+    ...p,
+    x: Math.round(p.x + off.x),
+    y: Math.round(p.y + off.y),
+    left: p.left + off.x,
+    top: p.top + off.y,
+    coords: true as const,
+  };
+}
+
+/** Glide the visible pointer to a spot (top-frame coordinates) and outline the element. */
+async function showPointer(
+  tabId: number,
+  p: { x: number; y: number; left?: number; top?: number; w?: number; h?: number; coords?: boolean },
+  kind: "click" | "hover" | "type" | "scroll" | "select",
+) {
+  if (!ui.cursor || p.coords === false) return;
+  const box = p.w ? { left: p.left, top: p.top, w: p.w, h: p.h } : undefined;
+  try {
+    await agent(tabId, "cursor", { x: p.x, y: p.y, box, kind, label: ui.client }, 0);
+    await sleep(kind === "click" ? 260 : 200); // let people see where it's going before it acts
+  } catch {
+    /* never let the pointer break an action */
+  }
 }
 
 /** Snapshot/find across every frame; iframe refs get an "fN:" prefix. */
@@ -434,7 +492,12 @@ function modBits(modifiers?: string[]) {
 const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<unknown>> = {
   async tabs_list() {
     const w = await getWorkTab();
-    return (await chrome.tabs.query({})).map((t) => ({ ...info(t), working: t.id === w }));
+    const groups = new Map((await chrome.tabGroups.query({})).map((g) => [g.id, g.title ?? ""]));
+    return (await chrome.tabs.query({})).map((t) => ({
+      ...info(t),
+      working: t.id === w,
+      group: t.groupId !== undefined && t.groupId !== -1 ? groups.get(t.groupId) : undefined,
+    }));
   },
   async tab_new({ url, reuseBlank }) {
     // open next to the working tab (same window) when there is one
@@ -449,11 +512,13 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
       const u = blank?.url ?? blank?.pendingUrl ?? "";
       if (blank && /^(chrome:\/\/newtab\/?|chrome:\/\/new-tab-page\/?|about:blank)$/.test(u)) {
         await setWorkTab(blank.id);
+        await ensureGroup(blank);
         return withLoad(blank.id!, () => chrome.tabs.update(blank.id!, { url }));
       }
     }
     const t = await chrome.tabs.create({ active: true, windowId });
     await setWorkTab(t.id);
+    await ensureGroup(t);
     if (!url) return info(t);
     return withLoad(t.id!, () => chrome.tabs.update(t.id!, { url }));
   },
@@ -533,6 +598,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
       const r = await agent<{ desc: string }>(t.id!, "synthClick", { target: loc.target }, loc.frameId);
       return afterAction(t.id!, { clicked: r.desc, note: "Used a scripted click (frame position unknown)." });
     }
+    await showPointer(t.id!, p, "click");
     await mouseClick(t.id!, p.x, p.y, { button: button ?? "left", clickCount: double ? 2 : 1, modifiers: modBits(modifiers) });
     return afterAction(t.id!, { clicked: p.desc, coveredBy: p.covered });
   },
@@ -541,6 +607,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     const loc = await locate(t.id!, target);
     const p = await pointOf(t.id!, loc);
     if (!p.coords) throw new Error("Can't hover: the element's frame position is unknown.");
+    await showPointer(t.id!, p, "hover");
     await mouseMove(t.id!, p.x, p.y);
     return afterAction(t.id!, { hovered: p.desc });
   },
@@ -550,6 +617,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     if (target) {
       const loc = await locate(t.id!, target);
       const p = await pointOf(t.id!, loc);
+      await showPointer(t.id!, p, "type");
       if (p.coords) await mouseClick(t.id!, p.x, p.y);
       const f = await agent<{ desc: string }>(t.id!, "focus", { target: loc.target, clear }, loc.frameId);
       desc = f.desc;
@@ -570,6 +638,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
   async select_option({ tabId, target, values }) {
     const t = await activeTab(tabId);
     const loc = await locate(t.id!, target);
+    if (ui.cursor) await showPointer(t.id!, await pointOf(t.id!, loc), "select");
     const r = await agent<{ desc: string }>(t.id!, "select", { target: loc.target, values }, loc.frameId);
     return afterAction(t.id!, { selected: r.desc });
   },
@@ -579,6 +648,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     const s = await agent<{ checked: boolean; desc: string }>(t.id!, "state", { target: loc.target }, loc.frameId);
     if (s.checked === !!checked) return { unchanged: s.desc };
     const p = await pointOf(t.id!, loc);
+    await showPointer(t.id!, p, "click");
     if (p.coords) await mouseClick(t.id!, p.x, p.y);
     else await agent(t.id!, "synthClick", { target: loc.target }, loc.frameId);
     const after = await agent<{ checked: boolean; desc: string }>(t.id!, "state", { target: loc.target }, loc.frameId);
@@ -595,6 +665,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     const v = await agent<{ w: number; h: number }>(t.id!, "viewport");
     const px = (Number(amount) || 5) * 100;
     const dir = String(direction ?? "down");
+    await showPointer(t.id!, { x: Math.round(v.w / 2), y: Math.round(v.h / 2) }, "scroll");
     await wheel(t.id!, Math.round(v.w / 2), Math.round(v.h / 2), dir === "left" ? -px : dir === "right" ? px : 0, dir === "up" ? -px : dir === "down" ? px : 0);
     await sleep(300);
     const after = await agent<{ h: number; scrollY: number; pageHeight: number }>(t.id!, "viewport"); // does not reset refs
@@ -722,8 +793,11 @@ async function runCommand(msg: CommandMsg) {
   if (paused) return reply(false, undefined, "Chromancer is paused in this profile (click the extension icon to resume).");
   const h = handlers[msg.name];
   if (!h) return reply(false, undefined, `Unknown command: ${msg.name}`);
+  const { __client, __cursor, ...args } = (msg.args ?? {}) as Record<string, unknown>;
+  if (typeof __client === "string" && __client) ui.client = __client.slice(0, 24);
+  ui.cursor = __cursor !== false;
   try {
-    reply(true, await h(msg.args ?? {}));
+    reply(true, await h(args));
   } catch (e) {
     reply(false, undefined, (e as Error)?.message ?? String(e));
   }
