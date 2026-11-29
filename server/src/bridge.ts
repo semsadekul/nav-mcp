@@ -29,7 +29,7 @@ interface PairNonce {
   done: boolean;
 }
 
-const log = (...a: unknown[]) => console.error("[chromancer]", ...a); // stdout is reserved for MCP
+const log = (...a: unknown[]) => console.error("[nav]", ...a); // stdout is reserved for MCP
 
 export class Bridge {
   private http?: http.Server;
@@ -73,8 +73,8 @@ export class Bridge {
       server.on("error", (err: NodeJS.ErrnoException) => {
         this.startError =
           err.code === "EADDRINUSE"
-            ? `Port ${this.port} is already in use, probably by Chromancer running in another Claude session. ` +
-              `Close that session, or set CHROMANCER_PORT to a different port.`
+            ? `Port ${this.port} is already in use, probably by Nav running in another Claude session. ` +
+              `Close that session, or set NAV_PORT to a different port.`
             : `Bridge failed to start: ${err.message}`;
         log(this.startError);
         resolve(); // keep the MCP server alive so tools can report the problem
@@ -102,7 +102,7 @@ export class Bridge {
     res.setHeader("Cache-Control", "no-store");
     if (url.pathname === "/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, app: "chromancer", profiles: this.connectedProfiles() }));
+      res.end(JSON.stringify({ ok: true, app: "nav", profiles: this.connectedProfiles() }));
       return;
     }
     if (url.pathname === "/pair") {

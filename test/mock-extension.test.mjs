@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const PORT = 47899;
 const ORIGIN = "chrome-extension://kmfkhkbfppibmkdcffjnloidlfbjgloh";
-const home = fs.mkdtempSync(path.join(os.tmpdir(), "chromancer-test-"));
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "nav-test-"));
 // A fake Chrome "User Data" folder, so the test never reads the real profiles on this PC.
 const userData = path.join(home, "User Data");
 fs.mkdirSync(userData);
@@ -33,7 +33,7 @@ await client.connect(
   new StdioClientTransport({
     command: process.execPath,
     args: ["server/dist/index.js"],
-    env: { ...process.env, CHROMANCER_HOME: home, CHROMANCER_PORT: String(PORT), CHROMANCER_DAEMON_IDLE_MS: "2000" },
+    env: { ...process.env, NAV_HOME: home, NAV_PORT: String(PORT), NAV_DAEMON_IDLE_MS: "2000" },
     stderr: "pipe",
   }),
 );
@@ -62,13 +62,13 @@ ok(`shared service started on demand (pid ${servicePid})`);
 
 // the session door: web pages (Origin header) and wrong keys are refused
 await new Promise((resolve) => {
-  const bad = new WebSocket(`ws://127.0.0.1:${PORT}/client`, { origin: "https://evil.example", headers: { "x-chromancer-token": "x" } });
+  const bad = new WebSocket(`ws://127.0.0.1:${PORT}/client`, { origin: "https://evil.example", headers: { "x-nav-token": "x" } });
   bad.on("unexpected-response", (_q, res) => { assert.equal(res.statusCode, 403); resolve(); });
   bad.on("open", () => assert.fail("browser origin accepted on /client"));
   bad.on("error", () => {});
 });
 await new Promise((resolve) => {
-  const bad = new WebSocket(`ws://127.0.0.1:${PORT}/client`, { headers: { "x-chromancer-token": "wrong" } });
+  const bad = new WebSocket(`ws://127.0.0.1:${PORT}/client`, { headers: { "x-nav-token": "wrong" } });
   bad.on("close", (code) => { assert.equal(code, 4003); resolve(); });
   bad.on("error", () => {});
 });
@@ -138,7 +138,7 @@ await client2.connect(
   new StdioClientTransport({
     command: process.execPath,
     args: ["server/dist/index.js"],
-    env: { ...process.env, CHROMANCER_HOME: home, CHROMANCER_PORT: String(PORT), CHROMANCER_DAEMON_IDLE_MS: "2000" },
+    env: { ...process.env, NAV_HOME: home, NAV_PORT: String(PORT), NAV_DAEMON_IDLE_MS: "2000" },
     stderr: "pipe",
   }),
 );
@@ -149,7 +149,7 @@ r = await call("status");
 assert.match(r.txt, /"sessions": 2/);
 assert.match(r.txt, new RegExp(`"pid": ${servicePid}`));
 await client2.close();
-ok("two Claude sessions use Chromancer at the same time");
+ok("two Claude sessions use Nav at the same time");
 
 r = await call("tabs_list");
 assert.equal(r.isError, undefined);

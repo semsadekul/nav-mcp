@@ -12,7 +12,7 @@ if (!profile) {
 const html = fs.readFileSync("test/fixtures/form.html");
 const site = http.createServer((_q, r) => r.writeHead(200, { "Content-Type": "text/html" }).end(html)).listen(47900, "127.0.0.1");
 
-const client = new Client({ name: "chromancer-live-phase3", version: "0" });
+const client = new Client({ name: "nav-live-phase3", version: "0" });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: ["server/dist/index.js"], stderr: "inherit" }));
 
 let failed = false;

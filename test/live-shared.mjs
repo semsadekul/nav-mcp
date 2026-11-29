@@ -35,16 +35,16 @@ try {
 
   tabId = JSON.parse(await A.step("tab_new", { url: "https://example.com/", reuseBlank: false })).tabId;
   await B.step("get_text", { tabId, maxChars: 200 }, /Example Domain/);
-  const st = await A.step("status", {}, /"sessions": 2/);
+  const st = await A.step("status", {}, /"sessions": ([2-9]|\d{2,})/); // 2 here, plus any other connected AI apps
   const pid = Number(/"pid": (\d+)/.exec(st)?.[1]);
 
-  console.log(`\n--- killing the Chromancer service (pid ${pid}) ---`);
+  console.log(`\n--- killing the Nav service (pid ${pid}) ---`);
   process.kill(pid);
   await new Promise((r) => setTimeout(r, 1000));
 
   await A.step("profile_open", { profile }, /connected/); // waits for the restarted service + extension
   await B.step("get_text", { tabId, maxChars: 200 }, /Example Domain/);
-  const st2 = await B.step("status", {}, /"sessions": 2/);
+  const st2 = await B.step("status", {}, /"sessions": ([2-9]|\d{2,})/);
   const pid2 = Number(/"pid": (\d+)/.exec(st2)?.[1]);
   if (!pid2 || pid2 === pid) {
     console.log("  ✗ service did not restart with a new pid");

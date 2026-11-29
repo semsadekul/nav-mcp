@@ -1,4 +1,4 @@
-// Messages between Claude sessions (MCP servers) and the shared Chromancer service on /client.
+// Messages between Claude sessions (MCP servers) and the shared Nav service on /client.
 
 import type { CommandName } from "../../shared/protocol.js";
 

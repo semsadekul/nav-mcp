@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import type { ChromancerConfig } from "./config.js";
+import type { NavConfig } from "./config.js";
 
 export interface ChromeProfile {
   dir: string; // folder name: "Default", "Profile 3"
@@ -10,7 +10,7 @@ export interface ChromeProfile {
   aliases: string[];
 }
 
-export function userDataDir(cfg: ChromancerConfig): string {
+export function userDataDir(cfg: NavConfig): string {
   if (cfg.userDataDir) return cfg.userDataDir;
   if (process.platform === "win32") {
     return path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"), "Google", "Chrome", "User Data");
@@ -21,7 +21,7 @@ export function userDataDir(cfg: ChromancerConfig): string {
   return path.join(os.homedir(), ".config", "google-chrome");
 }
 
-export function listProfiles(cfg: ChromancerConfig): ChromeProfile[] {
+export function listProfiles(cfg: NavConfig): ChromeProfile[] {
   const file = path.join(userDataDir(cfg), "Local State");
   const state = JSON.parse(fs.readFileSync(file, "utf8"));
   const cache: Record<string, { name?: string }> = state?.profile?.info_cache ?? {};
@@ -37,7 +37,7 @@ export function listProfiles(cfg: ChromancerConfig): ChromeProfile[] {
 }
 
 /** Resolve a folder name, nickname or (unique) display name to a profile folder. */
-export function resolveProfile(cfg: ChromancerConfig, input: string): string {
+export function resolveProfile(cfg: NavConfig, input: string): string {
   const q = input.trim().toLowerCase();
   const profiles = listProfiles(cfg);
 
@@ -60,7 +60,7 @@ export function resolveProfile(cfg: ChromancerConfig, input: string): string {
   );
 }
 
-export function chromeExe(cfg: ChromancerConfig): string {
+export function chromeExe(cfg: NavConfig): string {
   if (cfg.chromePath) return cfg.chromePath;
   const candidates =
     process.platform === "win32"
@@ -73,12 +73,12 @@ export function chromeExe(cfg: ChromancerConfig): string {
         ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
         : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
   const found = candidates.find((c) => c && fs.existsSync(c));
-  if (!found) throw new Error("chrome.exe not found. Set chromePath in the Chromancer config.");
+  if (!found) throw new Error("chrome.exe not found. Set chromePath in the Nav config.");
   return found;
 }
 
 /** Open a window in the given profile (works whether or not Chrome is already running). */
-export function launchProfile(cfg: ChromancerConfig, dir: string, url?: string): void {
+export function launchProfile(cfg: NavConfig, dir: string, url?: string): void {
   const args = [`--profile-directory=${dir}`];
   if (url) args.push(url);
   const child = spawn(chromeExe(cfg), args, { detached: true, stdio: "ignore", windowsHide: false });

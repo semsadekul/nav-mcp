@@ -1,5 +1,5 @@
 {
-  "name": "chromancer-mcp",
+  "name": "nav-mcp",
   "version": "0.3.0",
   "description": "Private, self-hosted browser MCP server + Chrome extension: let Claude and other AI agents drive your own signed-in Chrome profiles. Local only, no telemetry.",
   "keywords": [
@@ -20,11 +20,11 @@
   "author": "Sadekul",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/semsadekul/chromancer-mcp.git"
+    "url": "git+https://github.com/semsadekul/nav-mcp.git"
   },
-  "homepage": "https://github.com/semsadekul/chromancer-mcp#readme",
+  "homepage": "https://github.com/semsadekul/nav-mcp#readme",
   "bugs": {
-    "url": "https://github.com/semsadekul/chromancer-mcp/issues"
+    "url": "https://github.com/semsadekul/nav-mcp/issues"
   },
   "private": true,
   "type": "module",

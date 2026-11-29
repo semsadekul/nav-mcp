@@ -1,10 +1,9 @@
-# Chromancer — Build Plan
+# Nav — Build Plan
 
-> **Chromancer** (Chrome + *-mancer*, someone who commands a thing by magic):
-> your own local MCP server that lets Claude drive your real, signed-in Chrome profiles.
+> **Nav** (short for *navigate*): your own local MCP server that lets Claude drive your real, signed-in Chrome profiles.
 > No third-party extension, no outside server. Every line of code is yours.
 
-**Tagline:** *Your browser, your rules, your spells.*
+**Tagline:** *Your browser, your rules.*
 
 Status: Phases 0–4 and 6 built and live-tested 2026-11-29, plus the shared service for multiple sessions. Was: Phases 0–2 built 2026-11-29 (server + extension, 15 tools, mock-extension tests passing). Live test passed in a real profile.
 
@@ -23,7 +22,7 @@ Status: Phases 0–4 and 6 built and live-tested 2026-11-29, plus the shared ser
 
 ```
 ┌────────┐  stdio (MCP)  ┌──────────────────────────┐  WebSocket 127.0.0.1 + token  ┌──────────────────────────┐
-│ Claude │ ⇄──────────── │  Chromancer server (Node) │ ⇄──────────────────────────── │ Chromancer extension     │
+│ Claude │ ⇄──────────── │  Nav server (Node) │ ⇄──────────────────────────── │ Nav extension     │
 └────────┘               │  - MCP tools              │                               │ (one per Chrome profile)  │
                          │  - profile manager        │                               │ - chrome.tabs / scripting │
                          │  - router (profile → conn)│                               │ - chrome.debugger (CDP)   │
@@ -59,7 +58,7 @@ Browser MCP uses the same approach.
 5. Several profiles can be connected at once.
 
 One-time setup per profile: `chrome://extensions` → Developer mode → **Load unpacked** →
-`extension/dist`. (Later option: a `chromancer install` helper that walks through it.)
+`extension/dist`. (Later option: a `nav install` helper that walks through it.)
 
 ## 4. Tool list
 
@@ -107,20 +106,20 @@ One-time setup per profile: `chrome://extensions` → Developer mode → **Load 
 ## 5. Security and privacy (non-negotiable)
 
 - WebSocket binds to **127.0.0.1 only**. Random **token** made on first run, saved to
-  `%APPDATA%\chromancer\config.json`. The extension pairs with it once.
+  `%APPDATA%\nav\config.json`. The extension pairs with it once.
 - Extension accepts commands only from that server (origin + token check).
 - **Policy file** per profile: `blockedSites` (default: banking, password managers,
   `chrome://`, Chrome Web Store), optional `allowedSites`, `allowEval: false`.
 - **Kill switch:** extension popup toggle (pause/resume), and the badge shows when Claude is in control.
 - **Audit log:** JSONL of every action (time, profile, tool, URL, arguments with typed text masked)
-  at `%APPDATA%\chromancer\logs\`.
+  at `%APPDATA%\nav\logs\`.
 - No telemetry, no remote calls, no auto-update from the internet. Dependencies pinned.
 - Treat page text as untrusted (prompt injection). Tool results label page content as data.
 
 ## 6. Folder layout
 
 ```
-chromancer-mcp/
+nav-mcp/
 ├─ PLAN.md
 ├─ brand\              logo.svg, icon sizes (16/32/48/128)
 ├─ shared\             protocol.ts (message types)
@@ -157,7 +156,7 @@ chromancer-mcp/
 
 ### Phase 2: Profiles
 - [x] `profiles_list`, `profile_open`, `profile_alias`, `profile_use`, auto-pair through `/pair` URL
-- [ ] ✅ Done when two profiles are connected and controlled by name in one session
+- [x] ✅ Done when two profiles are connected and controlled by name in one session (verified live 2026-11-29: `test/live-two-profiles.mjs`, explicit `profile` per call and `profile_use`)
 
 ### Phase 3: Interaction
 - [x] `snapshot` with refs, `find`, `click`, `type`, `press_key`, `select_option`, `check`, `hover`, `scroll`, `wait_for`, `batch`, `extension_reload`
@@ -181,18 +180,18 @@ chromancer-mcp/
 - Manual checklist: 2 profiles, reconnect after Chrome restart, service worker sleep/wake, pause toggle
 
 ## 9. Known gotchas
-- `chrome.debugger` shows a "Chromancer started debugging this browser" bar. That's expected
+- `chrome.debugger` shows a "Nav started debugging this browser" bar. That's expected
   and doubles as a visible "Claude is driving" warning. It attaches per tab only when needed.
 - MV3 service workers sleep. Keepalive pings plus a reconnect loop handle it.
 - Pages can't be scripted on `chrome://` or the Web Store (also blocked by policy).
 - Opening a profile the first time needs the extension loaded in it (one-time manual step).
 
 ## 9b. Follow-ups found while building
-- ✅ Fixed: shared Chromancer service (`server/src/daemon.ts`) owns port 47821; every Claude session or other MCP app connects to it on `/client` with a local key. It starts on demand, exits after 10 min idle, recovers if killed, and newer builds replace older ones. Verified live 2026-11-29 (`test/live-shared.mjs`: two sessions at once + kill/restart).
+- ✅ Fixed: shared Nav service (`server/src/daemon.ts`) owns port 47821; every Claude session or other MCP app connects to it on `/client` with a local key. It starts on demand, exits after 10 min idle, recovers if killed, and newer builds replace older ones. Verified live 2026-11-29 (`test/live-shared.mjs`: two sessions at once + kill/restart).
 - "Forget pairing" clears the extension's token, but the server's copy stays in config until removed by hand.
 - ✅ Fixed: if an extension loses its key (removed and re-added), `profile_open` now re-pairs automatically after 10s.
-- ✅ Fixed: calls without a tabId go to the "working tab" Chromancer last used, not whichever window the user clicked last.
-- Watch: one real-profile Phase 4 run (right after isolated runs) failed the alert-dialog steps; 5 later runs, including the same order, passed. Not reproduced.
+- ✅ Fixed: calls without a tabId go to the "working tab" Nav last used, not whichever window the user clicked last.
+- ✅ Fixed: actions that open an alert/confirm hung until someone closed it (the take-over "own input" marker was injected into the frozen page), so `handle_dialog` came too late and a person clicking OK looked like a take-over. The marker now skips pages with an open dialog and never waits over 1 s. Phase 4 passes again in a real profile (2026-11-29).
 - ✅ Fixed: `profile_open` no longer opens a new window when the profile is already running (it waits for the extension to reconnect first); `tab_new` reuses an empty New Tab and never opens a window; live tests close their own tabs (`test/cleanup.mjs` tidies leftovers).
 - ✅ Fixed: snapshot/find/actions now cover iframes, including cross-origin ones (real clicks via frame offsets).
 
@@ -200,7 +199,7 @@ chromancer-mcp/
 1. Which profiles should be connected first? (names)
 2. Any sites to always block or always allow?
 3. Allow `eval_js` at all, or keep it off permanently?
-4. Name OK? Alternatives: **TabWarden**, **ProfilePilot**, **Spellbrowse**.
+4. ✅ Name: **Nav** (renamed from Chromancer, 2026-11-29).
 
 ## 11. Tomorrow's first steps
 1. Confirm the name and logo direction

@@ -24,10 +24,10 @@ const main = http
 const other = http.createServer((_q, r) => r.writeHead(200, { "Content-Type": "text/html" }).end(pay)).listen(47901, "127.0.0.1");
 
 // a small file inside an allowed upload folder (Downloads); removed at the end
-const uploadFile = path.join(os.homedir(), "Downloads", "chromancer-upload-test.txt");
-fs.writeFileSync(uploadFile, "hello from chromancer\n");
+const uploadFile = path.join(os.homedir(), "Downloads", "nav-upload-test.txt");
+fs.writeFileSync(uploadFile, "hello from nav\n");
 
-const client = new Client({ name: "chromancer-live-phase4", version: "0" });
+const client = new Client({ name: "nav-live-phase4", version: "0" });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: ["server/dist/index.js"], stderr: "inherit" }));
 
 let failed = 0;
@@ -89,7 +89,7 @@ try {
 
   // upload
   await step("upload_file", { paths: [uploadFile], element: "Attach" }, /Attached 1 file/);
-  await step("find", { query: "Chosen:" }, /chromancer-upload-test\.txt 22b/);
+  await step("find", { query: "Chosen:" }, /nav-upload-test\.txt 15b/);
 
   // emulation
   await step("emulate", { device: "iphone-15" }, /"width": 393/);

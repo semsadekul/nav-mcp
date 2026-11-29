@@ -1,4 +1,4 @@
-// A Claude session's connection to the shared Chromancer service. Starts the service if it isn't
+// A Claude session's connection to the shared Nav service. Starts the service if it isn't
 // running, reconnects (and restarts it) if it goes away, and replaces it when this build is newer.
 // Offers the same calls the MCP tools used on the in-process Bridge.
 
@@ -11,7 +11,7 @@ import type { CommandName } from "../../shared/protocol.js";
 import { configDir, loadConfig, readConfigFresh } from "./config.js";
 import { BUILD_ID, type ClientToService, type ServiceInfo, type ServiceToClient } from "./serviceProtocol.js";
 
-const log = (...a: unknown[]) => console.error("[chromancer]", ...a); // stdout is reserved for MCP
+const log = (...a: unknown[]) => console.error("[nav]", ...a); // stdout is reserved for MCP
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -68,12 +68,12 @@ export class BridgeClient {
       }
       if (r === "forbidden") {
         this.startError =
-          `Port ${this.port} is held by an older Chromancer (a Claude session started before the shared service existed) ` +
-          `or another program. Restart old Claude sessions, or set CHROMANCER_PORT.`;
+          `Port ${this.port} is held by an older Nav (a Claude session started before the shared service existed) ` +
+          `or another program. Restart old Claude sessions, or set NAV_PORT.`;
         return;
       }
       if (r === "badtoken") {
-        this.startError = "The Chromancer service rejected this session's key. Restart Claude to reload the config.";
+        this.startError = "The Nav service rejected this session's key. Restart Claude to reload the config.";
         return;
       }
       if (r === "replacing") {
@@ -88,14 +88,14 @@ export class BridgeClient {
       await sleep(250);
     }
     if (!this.stopping) {
-      this.startError = `Could not reach the Chromancer service on port ${this.port}. See ${path.join(configDir(), "service.log")}.`;
+      this.startError = `Could not reach the Nav service on port ${this.port}. See ${path.join(configDir(), "service.log")}.`;
     }
   }
 
   private tryConnect(): Promise<"ok" | "refused" | "replacing" | "forbidden" | "badtoken" | "other"> {
     return new Promise((resolve) => {
       const token = readConfigFresh().clientToken ?? loadConfig().clientToken ?? "";
-      const ws = new WebSocket(`ws://127.0.0.1:${this.port}/client`, { headers: { "x-chromancer-token": token } });
+      const ws = new WebSocket(`ws://127.0.0.1:${this.port}/client`, { headers: { "x-nav-token": token } });
       let settled = false;
       const done = (r: "ok" | "refused" | "replacing" | "forbidden" | "badtoken" | "other") => {
         if (!settled) {
@@ -132,7 +132,7 @@ export class BridgeClient {
           this.ws = ws;
           this.service = { pid: msg.pid, build: msg.build };
           this.setProfiles(msg.profiles);
-          log(`connected to Chromancer service (pid ${msg.pid})`);
+          log(`connected to Nav service (pid ${msg.pid})`);
           done("ok");
           return;
         }
@@ -159,7 +159,7 @@ export class BridgeClient {
     const child = spawn(process.execPath, [daemon], { detached: true, stdio: ["ignore", out, out], windowsHide: true, env: process.env });
     child.unref();
     fs.closeSync(out);
-    log(`started Chromancer service (pid ${child.pid})`);
+    log(`started Nav service (pid ${child.pid})`);
   }
 
   private onLost() {
@@ -168,11 +168,11 @@ export class BridgeClient {
     this.setProfiles([]);
     for (const [id, p] of this.pending) {
       clearTimeout(p.timer);
-      p.reject(new Error("Lost the connection to the Chromancer service. Try again."));
+      p.reject(new Error("Lost the connection to the Nav service. Try again."));
       this.pending.delete(id);
     }
     if (this.stopping) return;
-    log("lost the Chromancer service; reconnecting");
+    log("lost the Nav service; reconnecting");
     setTimeout(() => void this.ensure(), 300);
   }
 
@@ -197,12 +197,12 @@ export class BridgeClient {
 
   private async request<T>(msg: WithoutId<Extract<ClientToService, { id: number }>>, timeoutMs: number): Promise<T> {
     await this.ensure();
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) throw new Error(this.startError ?? "Chromancer service unavailable.");
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) throw new Error(this.startError ?? "Nav service unavailable.");
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Chromancer service did not answer within ${Math.round(timeoutMs / 1000)}s.`));
+        reject(new Error(`Nav service did not answer within ${Math.round(timeoutMs / 1000)}s.`));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       this.ws!.send(JSON.stringify({ ...msg, id }));

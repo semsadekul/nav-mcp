@@ -686,7 +686,7 @@ export class IsolatedBrowser {
         const nonce = Math.random().toString(36).slice(2);
         const m = await this.agent<{ desc: string; multiple: boolean }>(id, loc.frame, "markUpload", { target: loc.target, nonce });
         if ((a.paths as string[]).length > 1 && !m.multiple) throw new Error(`${m.desc} accepts only one file.`);
-        await loc.frame.setInputFiles(`[data-chromancer-upload="${nonce}"]`, a.paths);
+        await loc.frame.setInputFiles(`[data-nav-upload="${nonce}"]`, a.paths);
         const after = await this.agent<{ files: string[] }>(id, loc.frame, "unmark", {});
         return this.after(id, page, { uploadedTo: m.desc, files: after.files });
       }

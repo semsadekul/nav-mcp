@@ -1,4 +1,4 @@
-// Chromancer wire protocol: server <-> extension over WebSocket (127.0.0.1 only).
+// Nav wire protocol: server <-> extension over WebSocket (127.0.0.1 only).
 
 export const DEFAULT_PORT = 47821;
 export const PROTOCOL_VERSION = 1;

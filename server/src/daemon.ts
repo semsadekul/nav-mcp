@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// The shared Chromancer service. One per PC: owns 127.0.0.1:<port>, the Chrome extensions' connections
+// The shared Nav service. One per PC: owns 127.0.0.1:<port>, the Chrome extensions' connections
 // and pairing. Every Claude session's MCP server connects here on /client, so any number of sessions
-// can use Chromancer at once. Started on demand by the first session; exits when no session has been
+// can use Nav at once. Started on demand by the first session; exits when no session has been
 // connected for a while.
 
 import { WebSocket } from "ws";
@@ -9,8 +9,8 @@ import { Bridge } from "./bridge.js";
 import { loadConfig, readConfigFresh, safeEqual } from "./config.js";
 import { BUILD_ID, type ClientToService, type ServiceInfo, type ServiceToClient } from "./serviceProtocol.js";
 
-const log = (...a: unknown[]) => console.error(new Date().toISOString(), "[chromancer-service]", ...a);
-const IDLE_MS = Number(process.env.CHROMANCER_DAEMON_IDLE_MS) || 10 * 60_000;
+const log = (...a: unknown[]) => console.error(new Date().toISOString(), "[nav-service]", ...a);
+const IDLE_MS = Number(process.env.NAV_DAEMON_IDLE_MS) || 10 * 60_000;
 
 const cfg = loadConfig();
 const bridge = new Bridge(cfg.port);
@@ -53,7 +53,7 @@ bridge.onProfiles = (profiles) => {
 };
 
 bridge.onClient = (ws, req) => {
-  const token = String(req.headers["x-chromancer-token"] ?? "");
+  const token = String(req.headers["x-nav-token"] ?? "");
   const expected = readConfigFresh().clientToken ?? cfg.clientToken ?? "";
   if (!expected || !safeEqual(token, expected)) {
     log("refused a session with a wrong token");
@@ -108,7 +108,7 @@ bridge.onClient = (ws, req) => {
 await bridge.start();
 if (bridge.startError) {
   // Usually harmless: two sessions started a service at the same moment and the other one won.
-  log(/already in use/.test(bridge.startError) ? `port ${cfg.port} is taken (another Chromancer service won the race); exiting` : bridge.startError);
+  log(/already in use/.test(bridge.startError) ? `port ${cfg.port} is taken (another Nav service won the race); exiting` : bridge.startError);
   process.exit(1);
 }
 log(`service ${BUILD_ID} running (pid ${process.pid}) on 127.0.0.1:${cfg.port}`);

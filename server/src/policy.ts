@@ -1,4 +1,4 @@
-import type { ChromancerConfig } from "./config.js";
+import type { NavConfig } from "./config.js";
 
 function matches(host: string, pathname: string, entry: string): boolean {
   const e = entry.trim().toLowerCase().replace(/^https?:\/\//, "");
@@ -14,7 +14,7 @@ function matches(host: string, pathname: string, entry: string): boolean {
  * Returns null when the URL may be used, otherwise a human-readable reason.
  * `allowBlank` lets about:blank / new-tab pages through (for opening empty tabs).
  */
-export function checkUrl(cfg: ChromancerConfig, raw: string, allowBlank = false): string | null {
+export function checkUrl(cfg: NavConfig, raw: string, allowBlank = false): string | null {
   let u: URL;
   try {
     u = new URL(raw);
@@ -28,11 +28,11 @@ export function checkUrl(cfg: ChromancerConfig, raw: string, allowBlank = false)
   const host = u.hostname.toLowerCase();
   for (const entry of cfg.blockedSites) {
     if (matches(host, u.pathname, entry)) {
-      return `${host} is on Chromancer's blocked list ("${entry}"). Edit blockedSites in the config to change this.`;
+      return `${host} is on Nav's blocked list ("${entry}"). Edit blockedSites in the config to change this.`;
     }
   }
   if (cfg.allowedSites.length && !cfg.allowedSites.some((e) => matches(host, u.pathname, e))) {
-    return `${host} is not on Chromancer's allowed list.`;
+    return `${host} is not on Nav's allowed list.`;
   }
   return null;
 }

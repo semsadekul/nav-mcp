@@ -313,7 +313,7 @@ export async function handleDialog(tabId: number, accept: boolean, promptText?: 
   return { handled: d ?? { type: "dialog" }, accepted: accept };
 }
 
-/** Find a DOM node (across frames and shadow roots) carrying data-chromancer-upload=<nonce>. */
+/** Find a DOM node (across frames and shadow roots) carrying data-nav-upload=<nonce>. */
 export async function setUploadFiles(tabId: number, nonce: string, files: string[]) {
   const { root } = await cdp<{ root: any }>(tabId, "DOM.getDocument", { depth: -1, pierce: true });
   let found: number | null = null;
@@ -322,7 +322,7 @@ export async function setUploadFiles(tabId: number, nonce: string, files: string
     const n = stack.pop();
     const attrs: string[] = n.attributes ?? [];
     for (let i = 0; i < attrs.length; i += 2) {
-      if (attrs[i] === "data-chromancer-upload" && attrs[i + 1] === nonce) found = n.nodeId;
+      if (attrs[i] === "data-nav-upload" && attrs[i + 1] === nonce) found = n.nodeId;
     }
     for (const k of ["children", "shadowRoots", "contentDocument"]) {
       const c = n[k];

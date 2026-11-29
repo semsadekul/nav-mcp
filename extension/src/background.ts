@@ -1,5 +1,5 @@
-// Chromancer extension service worker.
-// Connects ONLY to ws://127.0.0.1:<port>/ws and runs commands from the paired Chromancer server.
+// Nav extension service worker.
+// Connects ONLY to ws://127.0.0.1:<port>/ws and runs commands from the paired Nav server.
 
 import {
   DEFAULT_PORT,
@@ -17,7 +17,7 @@ import {
 } from "./devtools";
 
 const VERSION = chrome.runtime.getManifest().version;
-const RECONNECT_ALARM = "chromancer-reconnect";
+const RECONNECT_ALARM = "nav-reconnect";
 
 interface Stored {
   token?: string;
@@ -56,7 +56,7 @@ async function setState(s: ConnState, err = "") {
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
   await chrome.action.setTitle({
-    title: `Chromancer: ${paused ? "paused" : s}${lastError && s !== "connected" ? ` (${lastError})` : ""}`,
+    title: `Nav: ${paused ? "paused" : s}${lastError && s !== "connected" ? ` (${lastError})` : ""}`,
   });
 }
 
@@ -115,7 +115,7 @@ async function connect(pair?: { nonce: string; profileDir: string; port: number 
     if (ws !== sock) return;
     ws = null;
     clearInterval(pingTimer);
-    void setState("offline", lastError || "Chromancer server is not running");
+    void setState("offline", lastError || "Nav server is not running");
     void getStored().then((st) => st.token && scheduleRetry());
   };
   sock.onerror = () => {};
@@ -182,7 +182,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg?.type === "stopFromPage") {
-    // the Stop pill Chromancer draws on pages it controls
+    // the Stop pill Nav draws on pages it controls
     void (async () => {
       await chrome.storage.local.set({ paused: true });
       await detachAll();
@@ -227,7 +227,7 @@ function info(t: chrome.tabs.Tab): TabInfo {
   return { tabId: t.id!, windowId: t.windowId, active: t.active, title: t.title ?? "", url: t.url ?? t.pendingUrl ?? "" };
 }
 
-// The "working tab": the tab Chromancer last opened, selected or acted on. Calls without a tabId go
+// The "working tab": the tab Nav last opened, selected or acted on. Calls without a tabId go
 // there, NOT to whatever window the user happened to click last, so the user can keep using other
 // windows while Claude works. Kept in session storage so it survives service-worker restarts.
 async function getWorkTab(): Promise<number | undefined> {
@@ -244,7 +244,7 @@ chrome.tabs.onRemoved.addListener((id) => {
 });
 
 // ---- who is driving: tab group + on-page pointer ------------------------------------------
-// The server sends the AI app's name with every command. Tabs Chromancer works in go into a tab
+// The server sends the AI app's name with every command. Tabs Nav works in go into a tab
 // group called "🔮 <app>", so you can always see which tab is being controlled and by whom.
 
 const ui = { client: "Claude", cursor: true, frame: true };
@@ -255,7 +255,7 @@ async function ensureGroup(tab: chrome.tabs.Tab) {
   try {
     if (tab.groupId !== undefined && tab.groupId !== -1) {
       const g = await chrome.tabGroups.get(tab.groupId);
-      if (g.title === title || g.title?.startsWith("🔮")) return; // already ours (or another Chromancer app's)
+      if (g.title === title || g.title?.startsWith("🔮")) return; // already ours (or another Nav app's)
       return; // the user's own group: leave it alone
     }
     const [existing] = await chrome.tabGroups.query({ windowId: tab.windowId, title });
@@ -504,7 +504,7 @@ async function acrossFrames(tabId: number, op: "snapshot" | "find", arg: Record<
 
 // ---- take over / give back ------------------------------------------------------------------
 // You can take the wheel at any time (click or type on the page, or press "Take over"), and the AI can
-// ask you to (wait_for_user: CAPTCHAs, logins, payments). While you're in control Chromancer refuses
+// ask you to (wait_for_user: CAPTCHAs, logins, payments). While you're in control Nav refuses
 // to act on or read the profile, and it stops recording console/network on that tab. "Done" hands back.
 
 interface Takeover {
@@ -572,12 +572,15 @@ chrome.tabs.onRemoved.addListener((id) => {
   if (takeover && id === takeover.tabId) void giveBack();
 });
 
-/** Tell the page "this input is Chromancer's", so it isn't mistaken for the user taking over. */
+/** Tell the page "this input is Nav's", so it isn't mistaken for the user taking over. */
 async function expectInput(tabId: number | undefined, ms: number) {
-  if (tabId === undefined) return;
-  await chrome.scripting
+  // An open alert/confirm freezes page scripts, so injecting would block until someone closes it
+  // (the action then hangs and handle_dialog arrives too late). Skip it, and never wait long.
+  if (tabId === undefined || dialogs.has(tabId)) return;
+  const inject = chrome.scripting
     .executeScript({ target: { tabId, frameIds: [0] }, func: pageAgent, args: ["expect", { ms }] })
     .catch(() => {});
+  await Promise.race([inject, sleep(1000)]);
 }
 
 let lastCommandAt = 0;
@@ -746,7 +749,7 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     const fmt = format === "jpeg" ? "jpeg" : "png";
     const layer = (op: "uiHide" | "uiShow") =>
       chrome.scripting.executeScript({ target: { tabId: t.id!, frameIds: [0] }, func: pageAgent, args: [op, {}] }).catch(() => {});
-    if (!showOverlay) await layer("uiHide"); // the AI should see the page, not Chromancer's pointer and frame
+    if (!showOverlay) await layer("uiHide"); // the AI should see the page, not Nav's pointer and frame
     try {
       // Background tab: capture it through DevTools so the user's view doesn't switch.
       // (For the tab on screen, captureVisibleTab below is several times faster.)
@@ -1012,7 +1015,7 @@ function queued<T>(fn: () => Promise<T>): Promise<T> {
 async function runCommand(msg: CommandMsg) {
   const reply = (ok: boolean, result?: unknown, error?: string) => send({ type: "result", id: msg.id, ok, result, error });
   const { paused } = await getStored();
-  if (paused) return reply(false, undefined, "Chromancer is paused in this profile (click the extension icon to resume).");
+  if (paused) return reply(false, undefined, "Nav is paused in this profile (click the extension icon to resume).");
   const h = handlers[msg.name];
   if (!h) return reply(false, undefined, `Unknown command: ${msg.name}`);
   const { __client, __cursor, __frame, ...args } = (msg.args ?? {}) as Record<string, unknown>;

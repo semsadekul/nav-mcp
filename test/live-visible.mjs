@@ -1,6 +1,6 @@
 // Live check of the "who is driving" UI: tab group named after the AI app, and the on-page pointer.
 // Usage: node test/live-visible.mjs "My Profile" [client name]   (saves test/live-visible.png)
-// The client name is what this test tells Chromancer it is (default "claude-code", like Claude Code does).
+// The client name is what this test tells Nav it is (default "claude-code", like Claude Code does).
 import fs from "node:fs";
 import http from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -15,7 +15,15 @@ const page = fs.readFileSync("test/fixtures/form.html");
 const site = http.createServer((_q, r) => r.writeHead(200, { "Content-Type": "text/html" }).end(page)).listen(47900, "127.0.0.1");
 
 const clientName = process.argv[3] ?? "claude-code";
-const expectedLabel = /antigravity/i.test(clientName) ? "Antigravity" : /claude/i.test(clientName) ? "Claude" : clientName;
+// same tidying as labelFor() in server/src/index.ts: "my-agent_app" -> "My Agent App" (max 18 chars, whole words)
+const tidy = (n) => {
+  const w = n.replace(/[-_.]+/g, " ").trim().split(/\s+/).map((x) => x[0].toUpperCase() + x.slice(1));
+  let l = w[0].slice(0, 18);
+  for (const x of w.slice(1)) if (l.length + 1 + x.length <= 18) l += " " + x; else break;
+  return l;
+};
+const expectedLabel = /antigravity/i.test(clientName) ? "Antigravity" : /claude/i.test(clientName) ? "Claude"
+  : /^nav[-_ ]/i.test(clientName) ? "Nav test" : tidy(clientName);
 const c = new Client({ name: clientName, version: "0" });
 await c.connect(new StdioClientTransport({ command: process.execPath, args: ["server/dist/index.js"] }));
 let failed = 0;

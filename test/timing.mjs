@@ -1,4 +1,4 @@
-// Measure how long each Chromancer step takes end to end (what the AI feels as speed).
+// Measure how long each Nav step takes end to end (what the AI feels as speed).
 // Usage: node test/timing.mjs <profile | isolated>
 import fs from "node:fs";
 import http from "node:http";

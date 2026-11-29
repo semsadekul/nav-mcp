@@ -6,7 +6,7 @@ const esc = (s: string) =>
 /** Page shown in the profile Chrome opens for pairing. The extension watches for this URL. */
 export function pairPage(profile: string, nonce: string): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Chromancer · pairing ${esc(profile)}</title>
+<html lang="en"><head><meta charset="utf-8"><title>Nav · pairing ${esc(profile)}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   :root{color-scheme:dark;--bg:#0f0b1f;--card:#1a1433;--fg:#ede9fe;--mute:#a59fc4;--ok:#2dd4bf;--acc:#a78bfa}
@@ -17,9 +17,9 @@ export function pairPage(profile: string, nonce: string): string {
   .ok{color:var(--ok);font-weight:600} ol{padding-left:20px;margin:8px 0}
 </style></head>
 <body><main>
-  <h1>🔮 Chromancer</h1>
+  <h1>🔮 Nav</h1>
   <div class="mute">Pairing Chrome profile <code>${esc(profile)}</code></div>
-  <div id="s">Waiting for the Chromancer extension in this profile…
+  <div id="s">Waiting for the Nav extension in this profile…
     <ol class="mute">
       <li>Open <code>chrome://extensions</code> in <b>this</b> window</li>
       <li>Turn on <b>Developer mode</b> (top right)</li>

@@ -1,5 +1,5 @@
 // Real (trusted) mouse and keyboard input through the Chrome DevTools Protocol (chrome.debugger).
-// Chrome shows a "Chromancer started debugging this browser" bar while attached, and showing or hiding
+// Chrome shows a "Nav started debugging this browser" bar while attached, and showing or hiding
 // it shifts the whole page. So we stay attached while the AI is working and only let go after a few
 // quiet minutes, when the user pauses, or shortly after the AI session disconnects. Tabs that are being watched
 // (console/network capture) or emulated stay attached ("pinned") until that is turned off.

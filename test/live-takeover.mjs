@@ -1,4 +1,4 @@
-// Live hand-over test (needs a person): Chromancer asks you to take over, checks it's locked out while
+// Live hand-over test (needs a person): Nav asks you to take over, checks it's locked out while
 // you're in control, then waits for you to click "Done – give back" on the page.
 // Usage: node test/live-takeover.mjs "My Profile"
 import fs from "node:fs";
@@ -73,7 +73,7 @@ try {
   // 3) wait for the person to click Done
   await waitForDone();
 
-  // 4) Chromancer can act again
+  // 4) Nav can act again
   await step(A, "click", { element: "Pro" }, /Clicked/);
   await step(B, "snapshot", { profile }, /radio "Pro"[^\n]*\[checked\]/);
 } finally {

@@ -22,7 +22,7 @@ function render(s: Status) {
   $("state").innerHTML = `<span class="dot" style="background:${color}"></span>${label}`;
   $("profile").textContent = s.profileDir ?? "–";
   $("err").textContent =
-    s.state === "connected" ? "" : s.state === "unpaired" ? "Ask Claude to open this profile with Chromancer to pair it." : s.lastError;
+    s.state === "connected" ? "" : s.state === "unpaired" ? "Ask Claude to open this profile with Nav to pair it." : s.lastError;
   $("pause").textContent = s.paused ? "Resume control" : "Pause control";
   ($("forget") as HTMLButtonElement).hidden = !s.profileDir;
   ($("yours") as HTMLElement).hidden = !s.takeover;

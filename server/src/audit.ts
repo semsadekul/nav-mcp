@@ -12,7 +12,7 @@ function mask(args: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** Append one JSON line per action to %APPDATA%\chromancer\logs\YYYY-MM-DD.jsonl. */
+/** Append one JSON line per action to %APPDATA%\nav\logs\YYYY-MM-DD.jsonl. */
 export function audit(entry: {
   tool: string;
   profile?: string | null;

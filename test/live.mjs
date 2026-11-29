@@ -9,7 +9,7 @@ if (!profile) {
   console.error("Usage: node <script> <profile name | folder like \"Profile 3\" | isolated>");
   process.exit(2);
 }
-const client = new Client({ name: "chromancer-live-test", version: "0" });
+const client = new Client({ name: "nav-live-test", version: "0" });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: ["server/dist/index.js"], stderr: "inherit" }));
 
 async function step(name, args = {}) {

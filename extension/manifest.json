@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Chromancer",
-  "short_name": "Chromancer",
+  "name": "Nav",
+  "short_name": "Nav",
   "version": "0.3.0",
-  "description": "Lets your local Chromancer MCP server (and Claude) drive this Chrome profile. Talks only to 127.0.0.1.",
+  "description": "Lets your local Nav MCP server (and Claude) drive this Chrome profile. Talks only to 127.0.0.1.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0r3bq9pDu6o4dFiuVQ+Gtgt/7FJKlxmqj3SiWZUnbo5luIvjwJXwdivbkvy0ZrofsvsXyXACeZAr1tn+MZRzXzssh6Z1hH3fBK45u55caTD3Egn2XjyWRAIkbDUuEcNgpLT6wDxpQ09Z6zVj77Q3EzM8f93tft+8qVR6wBd+xot/Y3mRjMLYIsQE2Mo6MU961SbPb/IWhaigPEm2zh9yr/Vhy2yuDx4fak6D+TJzmkAEZZjVCZ3fLSarZ6t0XJfrJQ+E3Eq0ahSM0zgGaUgekWUOGeKNpxbcnNLOyLicwvD0SQfw46zl4Wss7T2qi+/VyfeuXdV9Ta9fGfXaNj/atQIDAQAB",
   "minimum_chrome_version": "116",
   "background": {
@@ -11,7 +11,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Chromancer",
+    "default_title": "Nav",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

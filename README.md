@@ -1,6 +1,6 @@
-<p align="center"><img src="extension/icons/icon128.png" width="96" alt="Chromancer logo"></p>
+<p align="center"><img src="extension/icons/icon128.png" width="96" alt="Nav logo"></p>
 
-<h1 align="center">Chromancer</h1>
+<h1 align="center">Nav</h1>
 
 <p align="center">
   <b>A private, self-hosted browser MCP server.</b><br>
@@ -16,13 +16,13 @@
 
 ---
 
-Chromancer is a [Model Context Protocol](https://modelcontextprotocol.io) server plus a small Chrome extension.
+Nav is a [Model Context Protocol](https://modelcontextprotocol.io) server plus a small Chrome extension.
 Together they give AI assistants (Claude Code, Claude Desktop, Cursor, VS Code, Antigravity, Windsurf and any
 other MCP client) **40 tools** to browse, read pages, click, type, fill forms, inspect console and network,
 emulate devices and more. Everything runs on your machine.
 
 **Why another browser MCP?** Browser-automation extensions see every tab, cookie and site you're signed in to.
-Chromancer is small and open, talks **only to `127.0.0.1`**, has **no telemetry**, and puts safety rails
+Nav is small and open, talks **only to `127.0.0.1`**, has **no telemetry**, and puts safety rails
 (blocked sites, masked secrets, upload folder limits, an audit log and a pause switch) in front of the AI.
 
 ## Features
@@ -33,17 +33,17 @@ Chromancer is small and open, talks **only to `127.0.0.1`**, has **no telemetry*
 - 🔎 **AI-friendly page snapshots.** Interactive elements listed with short refs (`e12`, `f2:e5`), grouped by page region.
 - 🛠️ **DevTools.** Console and errors, network requests and response bodies, cookies and storage (secrets masked), device emulation, performance metrics, dialogs and file uploads.
 - 👀 **You can see what it's doing, and stop it.** Controlled tabs go into a tab group named after the AI app (🔮 Claude, 🔮 Antigravity…). While it works, the page gets a soft glowing frame and a **"🔮 Claude is working · Stop"** pill. A labelled pointer glides naturally to each element, outlines it and rings on click.
-- 🤝 **Take over any time, hand back with one click.** Click or type on the page (or press **Take over**) and Chromancer steps back, with an amber *"You're in control"* banner. Press **Done** to give it back. The AI can also ask you, for a CAPTCHA, login, 2FA code or payment. While you're in control, the AI can't act on, read or screenshot the page, and console/network recording on that tab is switched off.
+- 🤝 **Take over any time, hand back with one click.** Click or type on the page (or press **Take over**) and Nav steps back, with an amber *"You're in control"* banner. Press **Done** to give it back. The AI can also ask you, for a CAPTCHA, login, 2FA code or payment. While you're in control, the AI can't act on, read or screenshot the page, and console/network recording on that tab is switched off.
 - ⚡ **Smooth and quick.** It waits only as long as the page needs (about 0.15 s for a simple click, longer only when a page loads), queues actions one at a time per profile, and stays attached while working so Chrome's debugging bar doesn't flicker.
-- 👥 **Many sessions, many tools.** A shared local service lets several Claude sessions and other AI tools use Chromancer at the same time.
+- 👥 **Many sessions, many tools.** A shared local service lets several Claude sessions and other AI tools use Nav at the same time.
 - 🛡️ **Safety first.** Blocked-site list (banking and password managers by default), `eval_js` off by default, cookie and token values hidden by default, uploads only from folders you allow, per-action audit log, and a pause button in the extension.
 
 ## How it works
 
 ```
-Claude Code / Desktop ┐                                          ┌─ Chromancer extension (profile "Work")
-Cursor / VS Code      ├─ stdio ─ MCP server ─┐                   ├─ Chromancer extension (profile "Personal")
-Antigravity / …       ┘                      └─ Chromancer service (127.0.0.1:47821) ─┘
+Claude Code / Desktop ┐                                          ┌─ Nav extension (profile "Work")
+Cursor / VS Code      ├─ stdio ─ MCP server ─┐                   ├─ Nav extension (profile "Personal")
+Antigravity / …       ┘                      └─ Nav service (127.0.0.1:47821) ─┘
                                                 (shared, starts on demand)
 Isolated mode: an MCP server can also launch its own throwaway Chrome (no extension needed).
 ```
@@ -51,7 +51,7 @@ Isolated mode: an MCP server can also launch its own throwaway Chrome (no extens
 - **One shared service per PC** owns the port and the extensions' connections. Each MCP server (one per AI
   session) connects to it. The first one starts it, it exits 10 minutes after the last session closes, and it
   restarts by itself if it crashes.
-- Extensions are accepted only from Chromancer's fixed extension ID, using that profile's pairing token. Sessions
+- Extensions are accepted only from Nav's fixed extension ID, using that profile's pairing token. Sessions
   are accepted only from local programs holding the client key in your config. Web pages can reach neither.
 - Each profile **pairs once**, then reconnects automatically whenever Chrome and an AI session are running.
 
@@ -60,8 +60,8 @@ Isolated mode: an MCP server can also launch its own throwaway Chrome (no extens
 **Requirements:** Google Chrome 116+ · Node.js 20+ · tested on Windows 11 (macOS and Linux paths are built in but not yet tested)
 
 ```bash
-git clone https://github.com/semsadekul/chromancer-mcp.git
-cd chromancer-mcp
+git clone https://github.com/semsadekul/nav-mcp.git
+cd nav-mcp
 npm install
 npm run build
 ```
@@ -73,14 +73,14 @@ npm run build
 3. Click **Load unpacked** and choose the `extension` folder of this repo
 4. Pin the 🔮 icon. The badge shows **ON** when connected and **II** when paused.
 
-### 2. Add Chromancer to your AI tool
+### 2. Add Nav to your AI tool
 
 Use the absolute path to `server/dist/index.js` in your clone.
 
 **Claude Code**
 
 ```bash
-claude mcp add chromancer --scope user -- node /path/to/chromancer-mcp/server/dist/index.js
+claude mcp add nav --scope user -- node /path/to/nav-mcp/server/dist/index.js
 ```
 
 **Any other MCP client** (Claude Desktop, Cursor, VS Code, Antigravity, Windsurf…): add this to its MCP settings:
@@ -88,20 +88,20 @@ claude mcp add chromancer --scope user -- node /path/to/chromancer-mcp/server/di
 ```json
 {
   "mcpServers": {
-    "chromancer": {
+    "nav": {
       "command": "node",
-      "args": ["/path/to/chromancer-mcp/server/dist/index.js"]
+      "args": ["/path/to/nav-mcp/server/dist/index.js"]
     }
   }
 }
 ```
 
-On Windows use forward slashes, e.g. `"C:/Users/you/chromancer-mcp/server/dist/index.js"`. If the app can't
+On Windows use forward slashes, e.g. `"C:/Users/you/nav-mcp/server/dist/index.js"`. If the app can't
 find `node`, give its full path, e.g. `"C:/Program Files/nodejs/node.exe"`.
 
 ### 3. Pair a profile
 
-Ask your assistant: *"List my Chrome profiles with Chromancer, then open the Work profile."*
+Ask your assistant: *"List my Chrome profiles with Nav, then open the Work profile."*
 The first time, a pairing page opens in that profile. The extension pairs on its own and the page shows
 **✓ Paired**. After that, the profile reconnects automatically.
 
@@ -121,13 +121,13 @@ The first time, a pairing page opens in that profile. The extension pairs on its
 
 - Every tool takes an optional `profile`: a folder like `Profile 3`, a nickname (`profile_alias`), a unique display name, or `isolated`.
 - Actions target an element by `ref` from `snapshot`/`find` (best), its visible text (`element`), or a CSS `selector`.
-- Calls without a `tabId` go to the **working tab**: the tab Chromancer last opened or used, not whichever window you clicked last.
-- **Which tab is controlled?** Every tab Chromancer works in joins a purple tab group named `🔮 <AI app>`. The name comes from the connected MCP client, so several apps at once get separate groups.
+- Calls without a `tabId` go to the **working tab**: the tab Nav last opened or used, not whichever window you clicked last.
+- **Which tab is controlled?** Every tab Nav works in joins a purple tab group named `🔮 <AI app>`. The name comes from the connected MCP client, so several apps at once get separate groups.
 - **Where is it clicking?** A pointer labelled with the app's name glides to each target first: travel time grows with distance, on a gentle curve. It outlines the target and rings on click. It ignores the mouse, lives in a closed shadow DOM, fades when idle, respects "reduce motion", and can be turned off with `"showCursor": false`.
-- **Is it working right now? Stop it.** A soft glowing frame and a *"🔮 Claude is working · Take over · Stop"* pill show on the AI's tab while its session is active (5 minutes after the last command), and come back after page loads. **Stop** pauses Chromancer in that profile, and you resume from the 🔮 icon. Turn the frame off with `"showWorkingFrame": false`.
+- **Is it working right now? Stop it.** A soft glowing frame and a *"🔮 Claude is working · Take over · Stop"* pill show on the AI's tab while its session is active (5 minutes after the last command), and come back after page loads. **Stop** pauses Nav in that profile, and you resume from the 🔮 icon. Turn the frame off with `"showWorkingFrame": false`.
 - **Take over / give back.** While the AI session is active, clicking or typing on its tab (or pressing **Take over**) switches to an amber *"You're in control"* banner. The AI can also ask with `wait_for_user` ("Please solve the CAPTCHA, then click Done"). Until you press **Done – give back** (on the page or in the 🔮 popup), every tool on that profile is refused except harmless bookkeeping. That tab's console and network recording is switched off and cleared, so the AI never sees what you typed. The banner survives page changes, and closing the tab also hands back. Each `wait_for_user` call waits up to 50 s (most MCP apps cancel tool calls after 60 s) and says "still waiting" so the AI can call again.
-- Screenshots hide Chromancer's own pointer and frame, so the AI sees the page as it is (pass `showOverlay: true` to include them). Background tabs are captured without switching to them.
-- While Chromancer is working, Chrome shows a *"Chromancer started debugging this browser"* bar. It stays steady instead of flickering, and goes away 5 minutes after the last action, when you pause, or a minute after the AI app disconnects.
+- Screenshots hide Nav's own pointer and frame, so the AI sees the page as it is (pass `showOverlay: true` to include them). Background tabs are captured without switching to them.
+- While Nav is working, Chrome shows a *"Nav started debugging this browser"* bar. It stays steady instead of flickering, and goes away 5 minutes after the last action, when you pause, or a minute after the AI app disconnects.
 
 ### Isolated mode
 
@@ -138,17 +138,17 @@ Pass `headless: true` to run it without a window.
 
 ## Configuration
 
-Chromancer creates its config on first run:
+Nav creates its config on first run:
 
-- Windows: `%APPDATA%\chromancer\config.json`
-- macOS/Linux: `~/.chromancer/config.json`
+- Windows: `%APPDATA%\nav\config.json`
+- macOS/Linux: `~/.nav/config.json`
 
 | Key | Meaning |
 |---|---|
-| `port` | Local port (default `47821`, or the `CHROMANCER_PORT` env var) |
+| `port` | Local port (default `47821`, or the `NAV_PORT` env var) |
 | `defaultProfile` | Profile used when none is named |
 | `aliases` | Nicknames, e.g. `{ "work": "Profile 3" }` |
-| `blockedSites` | Hosts (optionally with a path) Chromancer refuses to open, read or act on |
+| `blockedSites` | Hosts (optionally with a path) Nav refuses to open, read or act on |
 | `allowedSites` | If set, only these hosts are allowed |
 | `allowEval` | Enables `eval_js` (default `false`) |
 | `allowCookieValues` | `cookies_get` returns cookie values (default `false`: names and flags only) |

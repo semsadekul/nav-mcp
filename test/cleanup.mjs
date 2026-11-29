@@ -1,4 +1,4 @@
-// Close leftovers from Chromancer test runs in a profile: test pages, pairing pages, example.com tabs,
+// Close leftovers from Nav test runs in a profile: test pages, pairing pages, example.com tabs,
 // and windows that hold nothing but empty New Tab pages. Always keeps at least one window open.
 // Usage: node test/cleanup.mjs "My Profile" [--dry]
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,7 +10,7 @@ if (!profile) {
   process.exit(2);
 }
 const dry = process.argv.includes("--dry");
-const client = new Client({ name: "chromancer-cleanup", version: "0" });
+const client = new Client({ name: "nav-cleanup", version: "0" });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: ["server/dist/index.js"] }));
 const call = async (name, args = {}) => {
   const r = await client.callTool({ name, arguments: args });

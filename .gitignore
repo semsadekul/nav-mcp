@@ -2,7 +2,7 @@ node_modules/
 server/dist/
 extension/dist/
 *.log
-.chromancer-key.pem
+.nav-key.pem
 test/live-screenshot.png
 test/live-phase3.png
 test/live-visible.png

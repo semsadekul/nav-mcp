@@ -1,6 +1,6 @@
 // Injected into pages with chrome.scripting.executeScript (extension's ISOLATED world).
 // MUST be fully self-contained: Chrome serializes this one function, so no outside helpers.
-// Element refs live in the isolated world (globalThis.__chromancer), so the page's own scripts
+// Element refs live in the isolated world (globalThis.__nav), so the page's own scripts
 // cannot see or tamper with them, and the DOM is not modified.
 
 export type Target = { ref?: string; selector?: string; element?: string };
@@ -9,7 +9,7 @@ export function pageAgent(op: string, arg: any): any {
   try {
     const G = globalThis as any;
     const st: { refs: Map<string, Element>; back: WeakMap<Element, string>; n: number } =
-      G.__chromancer ?? (G.__chromancer = { refs: new Map(), back: new WeakMap(), n: 0 });
+      G.__nav ?? (G.__nav = { refs: new Map(), back: new WeakMap(), n: 0 });
 
     const INTERACTIVE_ROLES = new Set([
       "button", "link", "checkbox", "radio", "tab", "menuitem", "menuitemcheckbox", "menuitemradio",
@@ -319,7 +319,7 @@ export function pageAgent(op: string, arg: any): any {
       case "expect":
       case "uiHide":
       case "uiShow": {
-        // Chromancer's on-page layer: pointer, element outline, click ring, the "working" frame and the
+        // Nav's on-page layer: pointer, element outline, click ring, the "working" frame and the
         // pill (Take over / Done / Stop). One closed shadow root that ignores the mouse except the pill's
         // buttons, so the page can't see, style or click it. Fades out on its own when activity stops.
         type Layer = {
@@ -329,10 +329,10 @@ export function pageAgent(op: string, arg: any): any {
           anim?: Animation;
           setMode?: (mode: "working" | "you", reason?: string) => void;
         };
-        let L = G.__chromancerUi as Layer | undefined;
+        let L = G.__navUi as Layer | undefined;
         if (op === "expect") {
-          // Chromancer is about to send input: don't mistake it for the user taking over.
-          G.__chromancerExpectUntil = performance.now() + Number(arg.ms ?? 1000);
+          // Nav is about to send input: don't mistake it for the user taking over.
+          G.__navExpectUntil = performance.now() + Number(arg.ms ?? 1000);
           return { ok: true };
         }
         if (op === "uiHide" || op === "uiShow") {
@@ -343,7 +343,7 @@ export function pageAgent(op: string, arg: any): any {
         const CH = (globalThis as any).chrome; // extension API; absent in isolated mode
         const canTalk = !!CH?.runtime?.sendMessage;
         if (!L || !L.host.isConnected) {
-          const host = document.createElement("chromancer-layer");
+          const host = document.createElement("nav-layer");
           host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
           const root = host.attachShadow({ mode: "closed" });
           root.innerHTML = `<style>
@@ -390,8 +390,8 @@ export function pageAgent(op: string, arg: any): any {
           const q = (s: string) => root.querySelector(s) as HTMLElement;
           const layerObj: Layer = { host, root };
           layerObj.setMode = (mode, reason) => {
-            G.__chromancerMode = mode;
-            const lbl = String(G.__chromancerLabel ?? "Claude");
+            G.__navMode = mode;
+            const lbl = String(G.__navLabel ?? "Claude");
             q(".frame").classList.toggle("you", mode === "you");
             q(".pill").classList.toggle("you", mode === "you");
             q(".msg").textContent = mode === "you" ? "You're in control" : `🔮 ${lbl} is working`;
@@ -402,24 +402,24 @@ export function pageAgent(op: string, arg: any): any {
             if (mode === "you") {
               q(".cur").style.opacity = "0";
               q(".box").style.opacity = "0";
-              clearTimeout(G.__chromancerIdleT); // stays until you click Done
+              clearTimeout(G.__navIdleT); // stays until you click Done
             }
           };
           L = layerObj;
-          G.__chromancerUi = L;
+          G.__navUi = L;
           if (!canTalk) {
             q(".take").remove();
             q(".stop").remove();
             q(".done").remove();
           } else {
-            const send = (type: string) => CH.runtime.sendMessage({ type }).catch(() => (q(".msg").textContent = "Couldn't reach Chromancer. Use the 🔮 icon."));
+            const send = (type: string) => CH.runtime.sendMessage({ type }).catch(() => (q(".msg").textContent = "Couldn't reach Nav. Use the 🔮 icon."));
             q(".take").addEventListener("click", () => {
               layerObj.setMode!("you");
               void send("takeOver");
             });
             q(".done").addEventListener("click", () => {
               layerObj.setMode!("working");
-              q(".msg").textContent = `🔮 Back to ${String(G.__chromancerLabel ?? "Claude")}`;
+              q(".msg").textContent = `🔮 Back to ${String(G.__navLabel ?? "Claude")}`;
               void send("giveBack");
             });
             q(".stop").addEventListener("click", () => {
@@ -427,19 +427,19 @@ export function pageAgent(op: string, arg: any): any {
               CH.runtime
                 .sendMessage({ type: "stopFromPage" })
                 .then(() => {
-                  q(".msg").textContent = "Chromancer paused here. Resume from the 🔮 icon.";
+                  q(".msg").textContent = "Nav paused here. Resume from the 🔮 icon.";
                   q(".take").style.display = "none";
                   q(".stop").style.display = "none";
                   q(".frame").classList.remove("on");
                   setTimeout(() => q(".pill").classList.remove("on"), 4000);
                 })
-                .catch(() => (q(".msg").textContent = "Couldn't reach Chromancer. Use the 🔮 icon to pause."));
+                .catch(() => (q(".msg").textContent = "Couldn't reach Nav. Use the 🔮 icon to pause."));
             });
-            // Clicking or typing on the page yourself while Chromancer is working = taking over.
+            // Clicking or typing on the page yourself while Nav is working = taking over.
             const onUser = (e: Event) => {
-              if (!e.isTrusted || G.__chromancerMode === "you") return;
+              if (!e.isTrusted || G.__navMode === "you") return;
               if (!q(".frame").classList.contains("on")) return; // only while it's actively working here
-              if (performance.now() < (G.__chromancerExpectUntil ?? 0)) return; // that was Chromancer's own input
+              if (performance.now() < (G.__navExpectUntil ?? 0)) return; // that was Nav's own input
               if (e.composedPath().includes(host)) return; // our own pill buttons
               if (e instanceof KeyboardEvent && (e.ctrlKey || e.metaKey || e.altKey || ["Shift", "Control", "Alt", "Meta"].includes(e.key))) return;
               layerObj.setMode!("you");
@@ -451,30 +451,30 @@ export function pageAgent(op: string, arg: any): any {
         }
         const layer = L;
         const $ = (s: string) => layer.root.querySelector(s) as HTMLElement;
-        const label = String(arg.label ?? G.__chromancerLabel ?? "Claude");
-        G.__chromancerLabel = label;
+        const label = String(arg.label ?? G.__navLabel ?? "Claude");
+        G.__navLabel = label;
         layer.host.style.visibility = "visible";
 
         if (op === "takeover") {
           if (arg.mode === "you") layer.setMode!("you", arg.reason ? String(arg.reason) : undefined);
           else {
             layer.setMode!("working");
-            clearTimeout(G.__chromancerIdleT);
-            G.__chromancerIdleT = setTimeout(() => {
+            clearTimeout(G.__navIdleT);
+            G.__navIdleT = setTimeout(() => {
               $(".frame").classList.remove("on");
               $(".pill").classList.remove("on");
             }, Number(arg.idleMs ?? 300_000)); // stays while the AI session is active (5 min quiet)
           }
-          return { mode: G.__chromancerMode };
+          return { mode: G.__navMode };
         }
-        if (G.__chromancerMode === "you") return { ms: 0, mode: "you" }; // the user has the wheel: draw nothing
+        if (G.__navMode === "you") return { ms: 0, mode: "you" }; // the user has the wheel: draw nothing
 
         // working frame + pill, kept alive by every command; fades ~25 s after the last one
         if (arg.frame !== false) {
           layer.setMode!("working");
           $(".frame").classList.toggle("pulse", !reduce);
-          clearTimeout(G.__chromancerIdleT);
-          G.__chromancerIdleT = setTimeout(() => {
+          clearTimeout(G.__navIdleT);
+          G.__navIdleT = setTimeout(() => {
             $(".frame").classList.remove("on");
             $(".pill").classList.remove("on");
             $(".cur").style.opacity = "0";
@@ -539,8 +539,8 @@ export function pageAgent(op: string, arg: any): any {
             left: `${arg.box.left - 3}px`, top: `${arg.box.top - 3}px`, width: `${arg.box.w + 2}px`, height: `${arg.box.h + 2}px`,
           });
           setTimeout(() => (box.style.opacity = "1"), Math.round(ms * 0.6));
-          clearTimeout(G.__chromancerBoxT);
-          G.__chromancerBoxT = setTimeout(() => (box.style.opacity = "0"), ms + 1100);
+          clearTimeout(G.__navBoxT);
+          G.__navBoxT = setTimeout(() => (box.style.opacity = "0"), ms + 1100);
         }
         // click ring once it lands
         if (arg.kind === "click" && !reduce) {
@@ -558,8 +558,8 @@ export function pageAgent(op: string, arg: any): any {
               .finished.finally(() => ring.remove());
           }, ms);
         }
-        clearTimeout(G.__chromancerFadeT);
-        G.__chromancerFadeT = setTimeout(() => (cur.style.opacity = "0.4"), ms + 6000);
+        clearTimeout(G.__navFadeT);
+        G.__navFadeT = setTimeout(() => (cur.style.opacity = "0.4"), ms + 6000);
         return { ms };
       }
       case "iframeOffset": {
@@ -605,11 +605,11 @@ export function pageAgent(op: string, arg: any): any {
           el = candidates.find(isFile) ?? null;
         }
         if (!isFile(el)) throw new Error("No file input found for that target. Try selector 'input[type=file]'.");
-        el.setAttribute("data-chromancer-upload", String(arg.nonce));
+        el.setAttribute("data-nav-upload", String(arg.nonce));
         return { desc: describe(el), multiple: el.multiple, accept: el.accept };
       }
       case "unmark": {
-        document.querySelectorAll("[data-chromancer-upload]").forEach((e) => e.removeAttribute("data-chromancer-upload"));
+        document.querySelectorAll("[data-nav-upload]").forEach((e) => e.removeAttribute("data-nav-upload"));
         const el = document.querySelector('input[type="file"]') as HTMLInputElement | null;
         return { files: el?.files ? [...el.files].map((f) => `${f.name} (${f.size} bytes)`) : [] };
       }

@@ -1,7 +1,7 @@
 import * as esbuild from "esbuild";
 
 const watch = process.argv.includes("--watch");
-// newer builds replace an older running Chromancer service (see server/src/bridgeClient.ts)
+// newer builds replace an older running Nav service (see server/src/bridgeClient.ts)
 const define = { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) };
 
 const builds = [
