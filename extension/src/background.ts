@@ -35,6 +35,7 @@ let pingTimer: ReturnType<typeof setInterval> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = 2000;
 let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+let probing = false;
 
 const getStored = () => chrome.storage.local.get(["token", "profileDir", "port", "paused"]) as Promise<Stored>;
 
@@ -84,6 +85,18 @@ async function connect(pair?: { nonce: string; profileDir: string; port: number 
   }
 
   const port = pair?.port ?? s.port ?? DEFAULT_PORT;
+  if (!pair) {
+    // A refused WebSocket logs an uncatchable error on chrome://extensions, so probe with fetch first.
+    if (probing) return;
+    probing = true;
+    const up = await fetch(`http://127.0.0.1:${port}/health`, { cache: "no-store" }).then((r) => r.ok, () => false);
+    probing = false;
+    if (!up) {
+      void setState("offline", "Nav server is not running");
+      return scheduleRetry();
+    }
+    if (ws) return; // a pairing connect started meanwhile
+  }
   const sock = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   ws = sock;
   void setState("connecting");
@@ -604,9 +617,16 @@ async function pingIndicator() {
     .catch(() => {}); // browser pages (chrome://) can't show it: fine
 }
 
-/** Actions need the tab in front so the page isn't throttled and screenshots match. */
+/** Actions need the tab and its window in front so the page isn't hidden, throttled, or stale in screenshots. */
 async function activeTab(tabId?: number) {
   const t = await resolveTab(tabId);
+  const w = await chrome.windows.get(t.windowId).catch(() => undefined);
+  if (w && (!w.focused || w.state === "minimized")) {
+    await chrome.windows.update(t.windowId, {
+      focused: true,
+      state: w.state === "minimized" ? "normal" : undefined,
+    }).catch(() => {});
+  }
   if (!t.active) {
     await chrome.tabs.update(t.id!, { active: true });
     await sleep(150);
@@ -680,6 +700,15 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     if (windowId === undefined) {
       windowId = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).then((x) => x.id, () => undefined);
     }
+    if (windowId !== undefined) {
+      const win = await chrome.windows.get(windowId).catch(() => undefined);
+      if (win && (!win.focused || win.state === "minimized")) {
+        await chrome.windows.update(windowId, {
+          focused: true,
+          state: win.state === "minimized" ? "normal" : undefined,
+        }).catch(() => {});
+      }
+    }
     // Reuse an empty "New Tab" in that window instead of piling up tabs.
     if (url && reuseBlank !== false && windowId !== undefined) {
       const [blank] = await chrome.tabs.query({ windowId, active: true });
@@ -707,11 +736,11 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     return true;
   },
   async navigate({ url, tabId }) {
-    const t = await resolveTab(tabId);
+    const t = await activeTab(tabId);
     return withLoad(t.id!, () => chrome.tabs.update(t.id!, { url }));
   },
   async go_back({ tabId }) {
-    const t = await resolveTab(tabId);
+    const t = await activeTab(tabId);
     return withLoad(t.id!, () => chrome.tabs.goBack(t.id!));
   },
   async go_forward({ tabId }) {
@@ -816,8 +845,10 @@ const handlers: Record<CommandMsg["name"], (a: Record<string, any>) => Promise<u
     } else if (clear) {
       await pressKey(t.id!, "Control+A");
     }
-    if (slowly) await typeSlowly(t.id!, String(text));
-    else await insertText(t.id!, String(text));
+    const rawText = String(text);
+    const useSlowly = slowly ?? rawText.length <= 200;
+    if (useSlowly) await typeSlowly(t.id!, rawText);
+    else await insertText(t.id!, rawText);
     if (submit) await pressKey(t.id!, "Enter");
     return afterAction(t.id!, { typedInto: desc, chars: String(text).length, submitted: !!submit });
   },

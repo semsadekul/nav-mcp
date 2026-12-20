@@ -31,6 +31,7 @@ chrome.debugger.onEvent.addListener((src, method, params: any) => {
     dialogs.set(src.tabId, { type: params.type, message: params.message, defaultPrompt: params.defaultPrompt, url: params.url });
   } else if (method === "Page.javascriptDialogClosed") {
     dialogs.delete(src.tabId);
+  lastPos.delete(src.tabId);
   }
   for (const h of eventHandlers) h(src.tabId, method, params);
 });
@@ -40,6 +41,7 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   attached.delete(src.tabId);
   pinned.delete(src.tabId);
   dialogs.delete(src.tabId);
+  lastPos.delete(src.tabId);
   clearTimeout(idleTimers.get(src.tabId));
   idleTimers.delete(src.tabId);
   if (reason === "canceled_by_user") userCanceled = true;
@@ -138,9 +140,30 @@ export async function cdp<T = any>(tabId: number, method: string, params: Record
 // ---- mouse ---------------------------------------------------------------------------
 
 const BUTTON_MASK: Record<string, number> = { left: 1, right: 2, middle: 4 };
+const lastPos = new Map<number, { x: number; y: number }>();
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const randBetween = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1));
 
 export async function mouseMove(tabId: number, x: number, y: number, modifiers = 0) {
+  const prev = lastPos.get(tabId);
+  if (prev) {
+    const dx = x - prev.x;
+    const dy = y - prev.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 4) {
+      const steps = Math.min(16, Math.max(6, Math.round(dist / 35)));
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const ix = Math.round(prev.x + dx * ease);
+        const iy = Math.round(prev.y + dy * ease);
+        await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: ix, y: iy, modifiers });
+        await pause(randBetween(10, 16));
+      }
+    }
+  }
   await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers });
+  lastPos.set(tabId, { x, y });
 }
 
 export async function mouseClick(
@@ -152,10 +175,13 @@ export async function mouseClick(
   const button = opts.button ?? "left";
   const modifiers = opts.modifiers ?? 0;
   await mouseMove(tabId, x, y, modifiers);
+  await pause(randBetween(40, 75));
   for (let i = 1; i <= (opts.clickCount ?? 1); i++) {
     const base = { x, y, button, clickCount: i, modifiers };
     await cdp(tabId, "Input.dispatchMouseEvent", { ...base, type: "mousePressed", buttons: BUTTON_MASK[button] });
+    await pause(randBetween(55, 85));
     await cdp(tabId, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased", buttons: 0 });
+    if (i < (opts.clickCount ?? 1)) await pause(randBetween(50, 80));
   }
 }
 
